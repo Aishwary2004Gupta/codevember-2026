@@ -264,6 +264,12 @@
       aspect-ratio: 1.48;
       background: #171621;
     }
+    .scene-preview[data-scene="labyrinth"] {
+      width: min(430px, calc(100vw - 32px));
+      aspect-ratio: 1.48;
+      background: #d9d7cf;
+    }
+    }
 
     @keyframes appear {
       from { opacity: 0; transform: translateY(6px); }
@@ -340,7 +346,9 @@
         <a class="row row--live" href="./12/index.html" data-preview="12/peacock-open.png" data-title="Feather" aria-label="Open day 12: Feather">
           <span class="row-number">12</span><span class="row-title">Feather</span><span class="row-state"><i class="state-dot"></i>LIVE <span class="row-arrow">↗</span></span>
         </a>
-        <div class="row row--soon"><span class="row-number">13</span><span class="row-title">Labyrinth</span><span class="row-state"><i class="state-dot"></i>SOON</span></div>
+        <a class="row row--live" href="./13/index.html" data-preview-scene="./13/index.html" data-title="Labyrinth" aria-label="Open day 13: Labyrinth">
+          <span class="row-number">13</span><span class="row-title">Labyrinth</span><span class="row-state"><i class="state-dot"></i>LIVE <span class="row-arrow">↗</span></span>
+        </a>
         <div class="row row--soon"><span class="row-number">14</span><span class="row-title">Tension</span><span class="row-state"><i class="state-dot"></i>SOON</span></div>
         <div class="row row--soon"><span class="row-number">15</span><span class="row-title">Mirage</span><span class="row-state"><i class="state-dot"></i>SOON</span></div>
         <div class="row row--soon"><span class="row-number">16</span><span class="row-title">Spore</span><span class="row-state"><i class="state-dot"></i>SOON</span></div>
@@ -457,7 +465,7 @@
         }
       }
 
-      preview.dataset.scene = row.dataset.previewScene ? "pendulum" : "";
+      preview.dataset.scene = row.dataset.previewScene ? row.dataset.title.toLowerCase() : "";
       placePreview(row, event);
       preview.dataset.visible = "true";
     }
