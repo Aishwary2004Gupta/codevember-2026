@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#d9d7cf">
+  <meta name="description" content="A living stone labyrinth. Follow a small light as it searches the long way through.">
+  <title>13 — Labyrinth</title>
+  <link rel="stylesheet" href="styles.css?v=labyrinth-01">
+  <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+  </script>
+</head>
+<body>
+  <canvas id="scene" tabindex="0" aria-label="An animated three-dimensional stone labyrinth. Drag to orbit and scroll to zoom."></canvas>
+  <header class="topline ui">
+    <a class="brand" href="../index.html">CODEVEMBER ’26</a>
+    <span class="day">DAY 13 <i></i> 30</span>
+    <nav aria-label="Prompt navigation"><a href="../12/index.html">← PREV</a><a href="../index.html">INDEX</a><a href="../18/index.html">NEXT →</a></nav>
+  </header>
+  <main class="title-block ui">
+    <p class="eyebrow"><span class="eyebrow-rule"></span> NO. 13 <span>— A STUDY IN GETTING LOST</span></p>
+    <h1>Labyrinth<span>.</span></h1>
+    <p class="caption">A hundred turns. One way out.<br>Follow the light through the long way around.</p>
+  </main>
+  <aside class="scene-note ui" aria-live="polite">
+    <span class="note-mark" aria-hidden="true"></span>
+    <div><strong>THE SEEKER IS MOVING</strong><small>17 × 17 STONE PASSAGES</small></div>
+  </aside>
+  <p class="gesture ui"><span>DRAG</span> TO ORBIT <i>·</i> SCROLL TO ZOOM</p>
+  <p id="scene-error" role="status" hidden>The labyrinth could not start. Open this page from a local web server with an internet connection for the Three.js module.</p>
+  <script type="module" src="app.js?v=labyrinth-01"></script>
+</body>
+</html>
