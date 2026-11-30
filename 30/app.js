@@ -301,12 +301,12 @@ function createBackdrop(scene) {
       varying vec2 vUv;
       void main(){
         float h=vUv.y;
-        vec3 low=vec3(0.025,0.075,0.094);
-        vec3 high=vec3(0.105,0.205,0.225);
+        vec3 low=vec3(0.012,0.034,0.042);
+        vec3 high=vec3(0.062,0.145,0.16);
         vec3 color=mix(low,high,smoothstep(0.0,0.92,h));
         float glow=exp(-length((vUv-vec2(.5,.61))*vec2(2.2,1.35))*3.2);
         float veil=sin(vUv.y*7.0+vUv.x*2.4)*0.018;
-        color+=vec3(.17,.25,.24)*glow*.56;
+        color+=vec3(.11,.18,.19)*glow*.5;
         color+=veil;
         gl_FragColor=vec4(color,1.0);
         #include <tonemapping_fragment>
@@ -389,18 +389,19 @@ function streamMaterial(color, alpha) {
     depthWrite: false,
     side: THREE.DoubleSide,
     uniforms: { uTime: { value: 0 }, uAlpha: { value: alpha }, uTint: { value: new THREE.Color(color) } },
-    vertexShader: `varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+    vertexShader: `uniform float uTime; varying vec2 vUv; void main(){vUv=uv; vec3 p=position; p.x+=sin(uv.y*8.0-uTime*2.0+uv.x*6.0)*.012; p.z+=cos(uv.y*6.0-uTime*2.6+uv.x*4.0)*.009; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}`,
     fragmentShader: `
       uniform float uTime;
       uniform float uAlpha;
       uniform vec3 uTint;
       varying vec2 vUv;
       void main(){
-        float strand=pow(max(0.0,sin(vUv.x*71.0+sin(vUv.y*9.0-uTime*2.3)*1.4)),8.0);
-        float flow=pow(max(0.0,sin(vUv.y*46.0-uTime*16.0+sin(vUv.y*5.0)*2.0)),14.0);
-        float edge=1.0-smoothstep(.35,.5,abs(vUv.x-.5));
-        float alpha=edge*uAlpha*(.42+strand*.34+flow*.34);
-        vec3 tint=mix(uTint,vec3(1.0),flow*.78+strand*.48);
+        float strand=pow(max(0.0,sin(vUv.x*54.0+sin(vUv.y*5.0-uTime*1.8)*3.0)),10.0);
+        float turbulence=.5+.5*sin(vUv.y*18.0-uTime*7.0+sin(vUv.x*10.0)*2.0);
+        float pulse=.5+.5*sin(vUv.y*9.0-uTime*10.0+sin(vUv.y*3.0-vUv.x*7.0));
+        float edge=1.0-smoothstep(.29,.5,abs(vUv.x-.5));
+        float alpha=edge*uAlpha*(.15+strand*.28+turbulence*.15+pulse*.13);
+        vec3 tint=mix(uTint,vec3(1.0),strand*.66+pulse*.3);
         gl_FragColor=vec4(tint,alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -409,8 +410,8 @@ function streamMaterial(color, alpha) {
 }
 
 function createWaterfall(scene) {
-  const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.12, 1, 32, 18, true), streamMaterial(0x6cc5d0, 0.34));
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.047, 1, 24, 16, true), streamMaterial(0xe7ffff, 0.74));
+  const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.06, 1, 32, 18, true), streamMaterial(0x6cc5d0, 0.3));
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.025, 1, 24, 16, true), streamMaterial(0xe7ffff, 0.5));
   outer.position.x = 0;
   core.position.x = 0;
   outer.renderOrder = 3;
