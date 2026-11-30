@@ -8,12 +8,12 @@ const previewMode = new URLSearchParams(location.search).has('preview');
 document.body.classList.toggle('preview', previewMode);
 
 const forms = [
-  { name: 'ROUND TABLET', color: 0xe9b66f, shape: 'round' },
-  { name: 'CAPLET', color: 0xe87865, shape: 'capsule' },
-  { name: 'STAR TABLET', color: 0xf2cf52, shape: 'star' },
-  { name: 'HEX TABLET', color: 0x55ac96, shape: 'hex' },
-  { name: 'BLOOM TABLET', color: 0x8173c7, shape: 'flower' },
-  { name: 'HEART TABLET', color: 0xd86274, shape: 'heart' }
+  { name: 'ROUND · CHALK', material: 'POROUS CALCIUM', color: 0xe9b66f, shape: 'round', finish: { roughness: 0.76, metalness: 0, clearcoat: 0.04, sheen: 0.18 } },
+  { name: 'CAPLET · GLAZE', material: 'SUGAR SHELL', color: 0xe87865, shape: 'capsule', finish: { roughness: 0.19, metalness: 0, clearcoat: 0.88, sheen: 0.08 } },
+  { name: 'STAR · CITRATE', material: 'EFFERVESCENT SALT', color: 0xf2cf52, shape: 'star', finish: { roughness: 0.58, metalness: 0, clearcoat: 0.12, sheen: 0.32 } },
+  { name: 'HEX · MINERAL', material: 'CRYSTALLINE SALT', color: 0x55ac96, shape: 'hex', finish: { roughness: 0.22, metalness: 0.12, clearcoat: 0.74, sheen: 0.04 } },
+  { name: 'BLOOM · PEARL', material: 'PRESSED SUGAR', color: 0x8173c7, shape: 'flower', finish: { roughness: 0.24, metalness: 0.18, clearcoat: 0.6, sheen: 0.42 } },
+  { name: 'HEART · GEL', material: 'GELATIN COAT', color: 0xd86274, shape: 'heart', finish: { roughness: 0.13, metalness: 0, clearcoat: 1, sheen: 0.2 } }
 ];
 const glassKinds = [
   { name: 'FLARED TUMBLER', height: 1.96, bottomRadius: 0.67, topRadius: 0.82, coaster: 0x9f785d },
@@ -25,6 +25,11 @@ const WATER_FRACTION = 0.57;
 const SWAP_START = 7.3;
 const LAP_DURATION = 8.65;
 const BASE_X = 0.48;
+const POP_DURATION = 0.72;
+const POUR_START = 1.05;
+const POUR_END = 6.35;
+const DISSOLVE_START = 1.8;
+const DISSOLVE_DURATION = 4.55;
 const DISSOLVED_TINT = new THREE.Color(0x79c5ca);
 let medicineGeometries = [];
 
@@ -34,9 +39,12 @@ class DissolveAudio {
     this.master = null;
     this.noise = null;
     this.fizzGain = null;
+    this.pourGain = null;
     this.enabled = false;
     this.fizzActive = false;
     this.fizzCommandEnabled = false;
+    this.pourActive = false;
+    this.pourCommandEnabled = false;
   }
   async initialize() {
     if (this.context) return;
@@ -51,6 +59,7 @@ class DissolveAudio {
     for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * 0.5;
     this.noise = buffer;
     this.makeFizzLoop();
+    this.makePourLoop();
   }
   async toggle() {
     this.enabled = !this.enabled;
@@ -60,6 +69,8 @@ class DissolveAudio {
     this.master.gain.setTargetAtTime(this.enabled ? 0.38 : 0, this.context.currentTime, 0.08);
     this.fizzCommandEnabled = false;
     this.fizz(this.fizzActive);
+    this.pourCommandEnabled = false;
+    this.pour(this.pourActive);
     return this.enabled;
   }
   makeFizzLoop() {
@@ -78,6 +89,23 @@ class DissolveAudio {
     source.start();
     this.fizzSource = source;
   }
+  makePourLoop() {
+    const source = this.context.createBufferSource();
+    source.buffer = this.noise;
+    source.loop = true;
+    const low = this.context.createBiquadFilter();
+    low.type = 'highpass';
+    low.frequency.value = 180;
+    const body = this.context.createBiquadFilter();
+    body.type = 'bandpass';
+    body.frequency.value = 620;
+    body.Q.value = 0.42;
+    this.pourGain = this.context.createGain();
+    this.pourGain.gain.value = 0.0001;
+    source.connect(low).connect(body).connect(this.pourGain).connect(this.master);
+    source.start();
+    this.pourSource = source;
+  }
   fizz(active) {
     const changed = this.fizzActive !== active;
     this.fizzActive = active;
@@ -85,6 +113,14 @@ class DissolveAudio {
     if (!changed && this.fizzCommandEnabled) return;
     this.fizzGain.gain.setTargetAtTime(active ? 0.13 : 0.0001, this.context.currentTime, active ? 0.12 : 0.32);
     this.fizzCommandEnabled = true;
+  }
+  pour(active) {
+    const changed = this.pourActive !== active;
+    this.pourActive = active;
+    if (!this.enabled || !this.context || !this.pourGain) { this.pourCommandEnabled = false; return; }
+    if (!changed && this.pourCommandEnabled) return;
+    this.pourGain.gain.setTargetAtTime(active ? 0.075 : 0.0001, this.context.currentTime, active ? 0.16 : 0.24);
+    this.pourCommandEnabled = true;
   }
   chime() {
     if (!this.enabled || !this.context) return;
@@ -149,6 +185,7 @@ class DissolveAudio {
   }
   dispose() {
     if (this.fizzSource) this.fizzSource.stop();
+    if (this.pourSource) this.pourSource.stop();
     if (this.context) this.context.close();
   }
 }
@@ -354,15 +391,16 @@ function buildCup(formIndex, glassIndex) {
   const form = forms[formIndex % forms.length];
   const pillRoot = new THREE.Group();
   const pillColor = new THREE.Color(form.color);
-  const pillMaterial = new THREE.MeshPhysicalMaterial({ color: pillColor, emissive: pillColor, emissiveIntensity: 0.035, roughness: 0.34, metalness: 0.01, clearcoat: 0.22, clearcoatRoughness: 0.3, side: THREE.DoubleSide, transparent: false, depthWrite: true });
+  const pillMaterial = new THREE.MeshPhysicalMaterial({ color: pillColor, emissive: pillColor, emissiveIntensity: 0.045, roughness: form.finish.roughness, metalness: form.finish.metalness, clearcoat: form.finish.clearcoat, clearcoatRoughness: 0.28, sheen: form.finish.sheen, sheenColor: 0xfff4dc, sheenRoughness: 0.52, side: THREE.DoubleSide, transparent: false, depthWrite: true });
   const pill = new THREE.Mesh(medicineGeometries[formIndex % medicineGeometries.length].clone(), pillMaterial);
   pill.rotation.x = Math.PI / 2;
   pill.renderOrder = 0;
   pill.castShadow = true;
   pill.receiveShadow = true;
   pillRoot.add(pill);
-  pillRoot.position.set(0, top + 0.42, 0);
-  pillRoot.visible = true;
+  pillRoot.position.set(0, waterY - 0.62, 0);
+  pillRoot.scale.setScalar(0.12);
+  pillRoot.visible = false;
   root.add(pillRoot);
   const beadsGeo = new THREE.SphereGeometry(0.03, 12, 10);
   const beadMat = new THREE.MeshPhysicalMaterial({ color: 0xeaffff, roughness: 0.05, metalness: 0, transmission: 0.48, thickness: 0.16, ior: 1.16, clearcoat: 1, transparent: true, opacity: 0.58, depthWrite: false });
@@ -383,7 +421,7 @@ function buildCup(formIndex, glassIndex) {
   const dye = makeDyeSystem(root);
   root.position.x = BASE_X;
   root.scale.setScalar(1.04);
-  const cup = { root, glass, water, waterMaterial, surface, surfaceMaterial, waterY, waterTopRadius, top, bottom, kind, pillRoot, pill, pillMaterial, pillColor, form, bubbles, droplets, dye, ripple, bubbleClock: 0, dyeClock: 0 };
+  const cup = { root, glass, water, waterMaterial, surface, surfaceMaterial, waterY, waterTopRadius, top, bottom, kind, pillRoot, pill, pillMaterial, pillColor, form, bubbles, droplets, dye, ripple, bubbleClock: 0, dyeClock: 0, splashClock: 0 };
   return cup;
 }
 
@@ -420,82 +458,77 @@ function resetCup(cup, formIndex, glassIndex) {
   cup.ripple = fresh.ripple;
   cup.bubbleClock = 0;
   cup.dyeClock = 0;
+  cup.splashClock = 0;
 }
 
-function startSplash(cup, sound) {
+function startSplash(cup, sound, firstPour = false) {
+  const center = cup.pillRoot.position;
   cup.surfaceMaterial.uniforms.uImpact.value = 1;
   cup.ripple.visible = true;
   cup.ripple.scale.setScalar(0.3);
   cup.ripple.material.opacity = 0.66;
   cup.ripple.userData.age = 0;
+  cup.ripple.position.x = center.x;
+  cup.ripple.position.z = center.z;
   cup.droplets.forEach((drop) => {
     if (drop.active) return;
     drop.active = true;
     drop.age = 0;
-    drop.life = 0.35 + Math.random() * 0.36;
-    drop.x = (Math.random() - 0.5) * 0.22;
-    drop.y = cup.waterY + 0.025;
-    drop.z = (Math.random() - 0.5) * 0.22;
+    drop.life = 0.38 + Math.random() * 0.38;
+    drop.x = center.x + (Math.random() - 0.5) * 0.18;
+    drop.y = cup.waterY + 0.035;
+    drop.z = center.z + (Math.random() - 0.5) * 0.18;
     const angle = Math.random() * Math.PI * 2;
-    const speed = 0.25 + Math.random() * 0.55;
+    const speed = 0.3 + Math.random() * 0.75;
     drop.vx = Math.cos(angle) * speed;
-    drop.vy = 0.56 + Math.random() * 0.8;
+    drop.vy = 0.48 + Math.random() * 0.95;
     drop.vz = Math.sin(angle) * speed;
     drop.mesh.visible = true;
   });
-  sound.chime();
+  if (firstPour) sound.chime();
   sound.splash();
 }
 
 function updateCup(cup, time, dt, sound) {
-  const dropAt = 0.95;
-  const fallDuration = 0.9;
-  const impactAt = dropAt + fallDuration;
-  const sinkDuration = 0.58;
-  const dissolveAt = impactAt + sinkDuration;
-  const dissolveDuration = 3.15;
-  const dissolveProgress = THREE.MathUtils.clamp((time - dissolveAt) / dissolveDuration, 0, 1);
-  const fall = THREE.MathUtils.clamp((time - dropAt) / fallDuration, 0, 1);
-  const landingY = cup.waterY + 0.12;
-  let fizzing = false;
+  const dissolveProgress = THREE.MathUtils.clamp((time - DISSOLVE_START) / DISSOLVE_DURATION, 0, 1);
+  const pouring = time >= POUR_START && time < POUR_END;
+  const fizzing = time >= DISSOLVE_START && time < POUR_END + 0.25;
+  const targetY = cup.waterY - 0.22;
+  const pop = THREE.MathUtils.clamp(time / POP_DURATION, 0, 1);
+  const popEase = 1 - Math.pow(1 - pop, 3);
+  const popBack = 1 + 2.70158 * Math.pow(pop - 1, 3) + 1.70158 * Math.pow(pop - 1, 2);
 
-  if (time < dropAt) {
-    cup.pillRoot.visible = true;
-    cup.pillRoot.position.y = cup.top + 0.42 + Math.sin(time * 2.2) * 0.035;
-    cup.pillRoot.rotation.z = Math.sin(time * 1.4) * 0.055;
-    cup.pillRoot.rotation.y = Math.sin(time * 1.8) * 0.12;
-  } else if (time < impactAt) {
-    cup.pillRoot.visible = true;
-    const easedFall = fall * fall;
-    cup.pillRoot.position.y = THREE.MathUtils.lerp(cup.top + 0.42, landingY, easedFall);
-    cup.pillRoot.rotation.z = Math.sin(fall * Math.PI * 2.7) * 0.2;
-    cup.pillRoot.rotation.y += dt * 0.9;
-  } else if (time < dissolveAt) {
-    if (!cup.root.userData.splashed) {
-      startSplash(cup, sound);
-      cup.root.userData.splashed = true;
+  if (time < POUR_END + 0.3 && dissolveProgress < 1) {
+    cup.pillRoot.visible = pop > 0.015;
+    cup.pillRoot.position.y = THREE.MathUtils.lerp(cup.waterY - 0.66, targetY, popEase);
+    const orbit = time * 0.56 + (cup.form.shape.length % 4) * 0.55;
+    cup.pillRoot.position.x = Math.sin(orbit) * 0.105;
+    cup.pillRoot.position.z = Math.cos(orbit) * 0.075;
+    cup.pillRoot.scale.setScalar(time < POP_DURATION ? Math.max(0.035, 0.12 + 1.43 * popBack) : 1.55);
+    cup.pillRoot.rotation.set(Math.sin(time * 0.52) * 0.045, time * 0.62, Math.cos(time * 0.44) * 0.04);
+  } else {
+    cup.pillRoot.visible = false;
+  }
+
+  if (pouring) {
+    cup.splashClock -= dt;
+    if (cup.splashClock <= 0) {
+      const firstPour = !cup.root.userData.pourStarted;
+      cup.root.userData.pourStarted = true;
+      startSplash(cup, sound, firstPour);
+      cup.splashClock = 0.48 + Math.random() * 0.2;
     }
-    cup.pillRoot.visible = true;
-    const sink = THREE.MathUtils.clamp((time - impactAt) / sinkDuration, 0, 1);
-    const easedSink = sink * sink * (3 - 2 * sink);
-    cup.pillRoot.position.y = THREE.MathUtils.lerp(cup.waterY - 0.035, cup.waterY - 0.48, easedSink);
-    cup.pillRoot.rotation.z *= Math.exp(-dt * 2.3);
-    cup.pillRoot.rotation.y += dt * 0.32;
-  } else if (time < dissolveAt + dissolveDuration) {
-    fizzing = true;
-    if (!cup.pillRoot.userData.dissolving) {
-      cup.pillRoot.userData.dissolving = true;
-      cup.bubbleClock = 0;
-      cup.dyeClock = 0;
-    }
-    cup.pillRoot.visible = dissolveProgress < 0.995;
+  }
+
+  if (fizzing) {
     const ease = dissolveProgress * dissolveProgress * (3 - 2 * dissolveProgress);
-    cup.pillRoot.position.y = cup.waterY - 0.48 + Math.sin(time * 2.2) * 0.012;
-    cup.pillRoot.scale.setScalar(1 - ease * 0.92);
-    cup.pillMaterial.color.copy(cup.pillColor).lerp(DISSOLVED_TINT, ease * 0.88);
-    cup.pillMaterial.emissive.copy(cup.pillColor).multiplyScalar(0.035 * (1 - ease));
-    cup.pillMaterial.roughness = 0.34 + ease * 0.45;
-    cup.pillRoot.rotation.y += dt * 0.7;
+    cup.pillRoot.scale.setScalar(1.55 * (1 - ease * 0.91));
+    cup.pillMaterial.color.copy(cup.pillColor).lerp(DISSOLVED_TINT, ease * 0.9);
+    cup.pillMaterial.emissive.copy(cup.pillColor).multiplyScalar(0.045 * (1 - ease));
+    cup.pillMaterial.roughness = THREE.MathUtils.lerp(cup.form.finish.roughness, 0.94, ease);
+    cup.pillMaterial.metalness = cup.form.finish.metalness * (1 - ease);
+    cup.pillMaterial.clearcoat = cup.form.finish.clearcoat * (1 - ease);
+    cup.pillMaterial.sheen = cup.form.finish.sheen * (1 - ease);
     cup.bubbleClock -= dt;
     if (cup.bubbleClock <= 0) {
       const bubble = cup.bubbles.find((item) => !item.active);
@@ -511,18 +544,17 @@ function updateCup(cup, time, dt, sound) {
         bubble.mesh.scale.setScalar(0.46 + Math.random() * 0.94);
         bubble.mesh.visible = true;
       }
-      cup.bubbleClock = 0.075 + Math.random() * 0.11;
-      if (Math.random() < 0.24) sound.bubble();
+      cup.bubbleClock = 0.07 + Math.random() * 0.1;
+      if (Math.random() < 0.26) sound.bubble();
     }
     cup.dyeClock -= dt;
     if (cup.dyeClock <= 0) {
-      cup.dye.emit(cup.pillRoot.position, cup.form.color, 2 + Math.floor(Math.random() * 2));
-      cup.dyeClock = 0.055;
+      cup.dye.emit(cup.pillRoot.position, cup.form.color, 2 + Math.floor(Math.random() * 3));
+      cup.dyeClock = 0.045;
     }
-  } else {
-    cup.pillRoot.visible = false;
   }
 
+  sound.pour(pouring);
   sound.fizz(fizzing);
   cup.surfaceMaterial.uniforms.uTime.value = time;
   cup.surfaceMaterial.uniforms.uImpact.value *= Math.exp(-dt * 1.1);
@@ -561,6 +593,104 @@ function updateCup(cup, time, dt, sound) {
     if (drop.age >= drop.life) { drop.active = false; drop.mesh.visible = false; }
   });
   cup.dye.update(dt, cup.waterY);
+  return { pouring, strength: pouring ? Math.min(1, (time - POUR_START) * 3, (POUR_END - time) * 2.5) : 0 };
+}
+
+function makePourRig(scene) {
+  const vessel = new THREE.Group();
+  vessel.position.set(1.02, 1.78, 0.05);
+  vessel.rotation.set(0.08, 0, -0.48);
+  vessel.scale.setScalar(0.74);
+  const vesselProfile = [
+    new THREE.Vector2(0.075, -0.62), new THREE.Vector2(0.09, -0.53),
+    new THREE.Vector2(0.12, -0.43), new THREE.Vector2(0.2, -0.34),
+    new THREE.Vector2(0.3, -0.2), new THREE.Vector2(0.31, 0.25),
+    new THREE.Vector2(0.28, 0.39), new THREE.Vector2(0, 0.39)
+  ];
+  const vesselGlass = new THREE.Mesh(
+    new THREE.LatheGeometry(vesselProfile, 80),
+    new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.025, transmission: 1, thickness: 0.05, ior: 1.2, clearcoat: 1, clearcoatRoughness: 0.015, envMapIntensity: 1.4, side: THREE.DoubleSide })
+  );
+  vessel.add(vesselGlass);
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.014, 10, 48), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.02, transmission: 1, thickness: 0.07, ior: 1.2, clearcoat: 1 }));
+  lip.rotation.x = Math.PI / 2;
+  lip.position.y = -0.61;
+  vessel.add(lip);
+  const reservoir = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.245, 0.265, 0.36, 56, 1, false),
+    new THREE.MeshPhysicalMaterial({ color: 0xb5e9ed, roughness: 0.09, transmission: 0.55, thickness: 0.1, ior: 1.12, clearcoat: 0.35, transparent: true, opacity: 0.55, depthWrite: false })
+  );
+  reservoir.position.y = -0.015;
+  vessel.add(reservoir);
+  const spout = new THREE.Object3D();
+  spout.position.set(0, -0.63, 0);
+  vessel.add(spout);
+  scene.add(vessel);
+
+  const outerStream = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.067, 0.048, 1, 24, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x80dce4, transparent: true, opacity: 0.37, side: THREE.DoubleSide, depthWrite: false })
+  );
+  const innerStream = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.023, 0.03, 1, 18, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xf1ffff, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })
+  );
+  outerStream.renderOrder = 6;
+  innerStream.renderOrder = 7;
+  scene.add(outerStream, innerStream);
+  const dropGeometry = new THREE.SphereGeometry(0.03, 12, 8);
+  const dropMaterial = new THREE.MeshBasicMaterial({ color: 0xeaffff, transparent: true, opacity: 0.85, depthWrite: false });
+  const streamDrops = Array.from({ length: 7 }, () => {
+    const drop = new THREE.Mesh(dropGeometry, dropMaterial);
+    drop.visible = false;
+    drop.renderOrder = 8;
+    scene.add(drop);
+    return drop;
+  });
+  const axis = new THREE.Vector3(0, 1, 0);
+  const start = new THREE.Vector3();
+  const end = new THREE.Vector3();
+  const direction = new THREE.Vector3();
+  const midpoint = new THREE.Vector3();
+  return {
+    update(cup, time, strength) {
+      vessel.updateMatrixWorld(true);
+      if (strength <= 0.015) {
+        outerStream.visible = false;
+        innerStream.visible = false;
+        streamDrops.forEach((drop) => { drop.visible = false; });
+        reservoir.scale.y = 1;
+        return;
+      }
+      spout.getWorldPosition(start);
+      cup.root.updateMatrixWorld(true);
+      cup.pillRoot.getWorldPosition(end);
+      end.y += 0.11;
+      end.x += Math.sin(time * 12.5) * 0.014;
+      end.z += Math.cos(time * 10.2) * 0.014;
+      direction.subVectors(end, start);
+      const length = direction.length();
+      direction.normalize();
+      midpoint.addVectors(start, end).multiplyScalar(0.5);
+      [outerStream, innerStream].forEach((mesh) => {
+        mesh.visible = true;
+        mesh.position.copy(midpoint);
+        mesh.quaternion.setFromUnitVectors(axis, direction);
+        mesh.scale.set(1, length, 1);
+      });
+      const progress = Math.min(1, Math.max(0, (time - POUR_START) / (POUR_END - POUR_START)));
+      reservoir.scale.y = 1 - progress * 0.58;
+      reservoir.position.y = -0.015 - progress * 0.09;
+      streamDrops.forEach((drop, index) => {
+        const travel = (time * 1.12 + index / streamDrops.length) % 1;
+        drop.position.lerpVectors(start, end, travel);
+        drop.position.x += Math.sin(time * 9 + index) * 0.022;
+        drop.position.z += Math.cos(time * 8 + index) * 0.018;
+        drop.scale.setScalar(0.52 + Math.sin(time * 7 + index) * 0.2);
+        drop.visible = true;
+      });
+    }
+  };
 }
 
 async function start() {
@@ -618,6 +748,7 @@ async function start() {
   cups[0].root.position.x = BASE_X;
   cups[1].root.position.x = BASE_X + 4.4;
   scene.add(cups[0].root, cups[1].root);
+  const pourRig = makePourRig(scene);
 
   const audio = new DissolveAudio();
   const soundButton = document.querySelector('#sound-toggle');
@@ -632,6 +763,7 @@ async function start() {
 
   const batchNumber = document.querySelector('#batch-number');
   const medicineLabel = document.querySelector('#medicine-label');
+  const materialLabel = document.querySelector('#material-label');
   const glassLabel = document.querySelector('#glass-label');
   let currentLap = 0;
   const assignLap = (lap) => {
@@ -644,9 +776,12 @@ async function start() {
     active.root.position.set(BASE_X, 0, 0);
     spare.root.position.set(BASE_X + 4.4, 0, 0);
     active.root.userData.splashed = false;
+    active.root.userData.pourStarted = false;
     spare.root.userData.splashed = false;
+    spare.root.userData.pourStarted = false;
     batchNumber.textContent = String(lap + 1).padStart(2, '0');
     medicineLabel.textContent = active.form.name;
+    materialLabel.textContent = active.form.material;
     glassLabel.textContent = active.kind.name;
   };
   assignLap(0);
@@ -710,16 +845,16 @@ async function start() {
     if (phase < SWAP_START) {
       active.root.position.x = BASE_X;
       incoming.root.position.x = BASE_X + 4.4;
-      updateCup(active, phase, dt, audio);
-      audio.fizz(phase >= 2.43 && phase < 6.6);
+      const activity = updateCup(active, phase, dt, audio);
+      pourRig.update(active, phase, activity.strength);
     } else {
       const u = THREE.MathUtils.clamp((phase - SWAP_START) / (LAP_DURATION - SWAP_START), 0, 1);
       const ease = u * u * (3 - 2 * u);
       active.root.position.x = BASE_X - 4.4 * ease;
       incoming.root.position.x = BASE_X + 4.4 * (1 - ease);
       incoming.root.position.y = Math.sin(ease * Math.PI) * 0.055;
-      updateCup(active, phase, dt, audio);
-      audio.fizz(false);
+      const activity = updateCup(active, phase, dt, audio);
+      pourRig.update(active, phase, activity.strength);
     }
 
     const orbitSway = pointer ? 0 : Math.sin(time * 0.16) * 0.012;
