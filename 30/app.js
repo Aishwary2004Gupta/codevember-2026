@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 
 const canvas = document.querySelector('#scene');
 const sceneError = document.querySelector('#scene-error');
@@ -7,12 +8,12 @@ const previewMode = new URLSearchParams(location.search).has('preview');
 document.body.classList.toggle('preview', previewMode);
 
 const forms = [
-  { name: 'ROUND TABLET', color: 0xf3ead4, shape: 'round' },
-  { name: 'CAPLET', color: 0xe4b29b, shape: 'capsule' },
-  { name: 'STAR TABLET', color: 0xe8d282, shape: 'star' },
-  { name: 'HEX TABLET', color: 0xb7d3c5, shape: 'hex' },
-  { name: 'BLOOM TABLET', color: 0xc3c3e5, shape: 'flower' },
-  { name: 'HEART TABLET', color: 0xd99f9a, shape: 'heart' }
+  { name: 'ROUND TABLET', color: 0xe9b66f, shape: 'round' },
+  { name: 'CAPLET', color: 0xe87865, shape: 'capsule' },
+  { name: 'STAR TABLET', color: 0xf2cf52, shape: 'star' },
+  { name: 'HEX TABLET', color: 0x55ac96, shape: 'hex' },
+  { name: 'BLOOM TABLET', color: 0x8173c7, shape: 'flower' },
+  { name: 'HEART TABLET', color: 0xd86274, shape: 'heart' }
 ];
 const glassKinds = [
   { name: 'FLARED TUMBLER', height: 1.96, bottomRadius: 0.67, topRadius: 0.82, coaster: 0x9f785d },
@@ -24,6 +25,8 @@ const WATER_FRACTION = 0.57;
 const SWAP_START = 7.3;
 const LAP_DURATION = 8.65;
 const BASE_X = 0.48;
+const DISSOLVED_TINT = new THREE.Color(0x79c5ca);
+let medicineGeometries = [];
 
 class DissolveAudio {
   constructor() {
@@ -150,41 +153,23 @@ class DissolveAudio {
   }
 }
 
-function makeShape(kind) {
-  const shape = new THREE.Shape();
-  if (kind === 'round') {
-    shape.absellipse(0, 0, 0.19, 0.19, 0, Math.PI * 2, false, 0);
-  } else if (kind === 'capsule') {
-    const r = 0.12;
-    const half = 0.13;
-    shape.moveTo(-half, -r);
-    shape.lineTo(half, -r);
-    shape.absarc(half, 0, r, -Math.PI / 2, Math.PI / 2, false);
-    shape.lineTo(-half, r);
-    shape.absarc(-half, 0, r, Math.PI / 2, Math.PI * 1.5, false);
-    shape.closePath();
-  } else if (kind === 'heart') {
-    shape.moveTo(0, -0.2);
-    shape.bezierCurveTo(-0.14, -0.08, -0.25, 0.02, -0.25, 0.13);
-    shape.bezierCurveTo(-0.25, 0.31, -0.04, 0.32, 0, 0.16);
-    shape.bezierCurveTo(0.04, 0.32, 0.25, 0.31, 0.25, 0.13);
-    shape.bezierCurveTo(0.25, 0.02, 0.14, -0.08, 0, -0.2);
-  } else {
-    const points = [];
-    const count = kind === 'star' ? 10 : kind === 'flower' ? 20 : 6;
-    for (let i = 0; i < count; i++) {
-      let radius = 0.22;
-      if (kind === 'star' && i % 2) radius = 0.105;
-      if (kind === 'flower' && i % 2) radius = 0.155;
-      const angle = -Math.PI / 2 + (i / count) * Math.PI * 2;
-      points.push(new THREE.Vector2(Math.cos(angle) * radius, Math.sin(angle) * radius));
-    }
-    shape.setFromPoints(points);
-    shape.closePath();
-  }
-  const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.11, steps: 1, bevelEnabled: true, bevelSegments: 4, bevelThickness: 0.025, bevelSize: 0.026, curveSegments: 16 });
-  geometry.center();
-  return geometry;
+async function loadMedicineGeometries() {
+  const loader = new OBJLoader();
+  return Promise.all(forms.map(async (form) => {
+    const url = new URL(`./assets/tablet-${form.shape}.obj`, import.meta.url).href;
+    const object = await loader.loadAsync(url);
+    let geometry = null;
+    object.traverse((child) => { if (!geometry && child.isMesh) geometry = child.geometry.clone(); });
+    if (!geometry) throw new Error(`No mesh found in ${form.shape} tablet OBJ`);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    object.traverse((child) => {
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) child.material.dispose();
+    });
+    return geometry;
+  }));
 }
 
 function makeDyeSystem(root) {
@@ -308,13 +293,13 @@ function buildCup(formIndex, glassIndex) {
     new THREE.Vector2(0, bottom + 0.012)
   ];
   const glassGeometry = new THREE.LatheGeometry(profile, 128);
-  const glassMaterial = new THREE.MeshPhysicalMaterial({ color: 0xf5ffff, metalness: 0, roughness: 0.035, transmission: 0.97, thickness: 0.36, ior: 1.48, clearcoat: 1, clearcoatRoughness: 0.018, envMapIntensity: 1.45, side: THREE.DoubleSide });
+  const glassMaterial = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.025, transmission: 1, thickness: 0.065, ior: 1.22, clearcoat: 1, clearcoatRoughness: 0.012, envMapIntensity: 1.5, side: THREE.DoubleSide });
   const glass = new THREE.Mesh(glassGeometry, glassMaterial);
   glass.castShadow = true;
   glass.receiveShadow = true;
   glass.renderOrder = 2;
   root.add(glass);
-  const rimMaterial = new THREE.MeshPhysicalMaterial({ color: 0xf5ffff, metalness: 0, roughness: 0.025, transmission: 0.98, thickness: 0.42, ior: 1.48, clearcoat: 1, clearcoatRoughness: 0.015, envMapIntensity: 1.6 });
+  const rimMaterial = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.02, transmission: 1, thickness: 0.09, ior: 1.22, clearcoat: 1, clearcoatRoughness: 0.01, envMapIntensity: 1.7 });
   const rim = new THREE.Mesh(new THREE.TorusGeometry(kind.topRadius + 0.006, 0.023, 12, 128), rimMaterial);
   rim.rotation.x = Math.PI / 2;
   rim.position.y = top - 0.04;
@@ -325,7 +310,7 @@ function buildCup(formIndex, glassIndex) {
   baseRing.position.y = bottom + 0.06;
   root.add(baseRing);
 
-  const waterMaterial = new THREE.MeshPhysicalMaterial({ color: 0x9bd8dc, roughness: 0.075, metalness: 0, transmission: 0.92, thickness: 0.95, ior: 1.333, attenuationColor: new THREE.Color(0x77c8ce), attenuationDistance: 2.25, clearcoat: 0.4, clearcoatRoughness: 0.06, envMapIntensity: 0.7 });
+  const waterMaterial = new THREE.MeshPhysicalMaterial({ color: 0xf5ffff, roughness: 0.055, metalness: 0, transmission: 0.99, thickness: 0.08, ior: 1.12, attenuationColor: new THREE.Color(0xd8f9fb), attenuationDistance: 18, clearcoat: 0.34, clearcoatRoughness: 0.045, envMapIntensity: 0.9 });
   const water = new THREE.Mesh(new THREE.CylinderGeometry(waterTopRadius, waterBottomRadius, waterHeight, 96, 1, false), waterMaterial);
   water.position.y = waterBottom + waterHeight / 2;
   water.receiveShadow = true;
@@ -368,9 +353,11 @@ function buildCup(formIndex, glassIndex) {
 
   const form = forms[formIndex % forms.length];
   const pillRoot = new THREE.Group();
-  const pillMaterial = new THREE.MeshPhysicalMaterial({ color: form.color, roughness: 0.32, metalness: 0.015, clearcoat: 0.24, clearcoatRoughness: 0.34, transparent: true, opacity: 1 });
-  const pill = new THREE.Mesh(makeShape(form.shape), pillMaterial);
+  const pillColor = new THREE.Color(form.color);
+  const pillMaterial = new THREE.MeshPhysicalMaterial({ color: pillColor, emissive: pillColor, emissiveIntensity: 0.035, roughness: 0.34, metalness: 0.01, clearcoat: 0.22, clearcoatRoughness: 0.3, side: THREE.DoubleSide, transparent: false, depthWrite: true });
+  const pill = new THREE.Mesh(medicineGeometries[formIndex % medicineGeometries.length].clone(), pillMaterial);
   pill.rotation.x = Math.PI / 2;
+  pill.renderOrder = 0;
   pill.castShadow = true;
   pill.receiveShadow = true;
   pillRoot.add(pill);
@@ -396,7 +383,7 @@ function buildCup(formIndex, glassIndex) {
   const dye = makeDyeSystem(root);
   root.position.x = BASE_X;
   root.scale.setScalar(1.04);
-  const cup = { root, glass, water, waterMaterial, surface, surfaceMaterial, waterY, waterTopRadius, top, bottom, kind, pillRoot, pill, pillMaterial, form, bubbles, droplets, dye, ripple, bubbleClock: 0, dyeClock: 0 };
+  const cup = { root, glass, water, waterMaterial, surface, surfaceMaterial, waterY, waterTopRadius, top, bottom, kind, pillRoot, pill, pillMaterial, pillColor, form, bubbles, droplets, dye, ripple, bubbleClock: 0, dyeClock: 0 };
   return cup;
 }
 
@@ -425,6 +412,7 @@ function resetCup(cup, formIndex, glassIndex) {
   cup.pillRoot = fresh.pillRoot;
   cup.pill = fresh.pill;
   cup.pillMaterial = fresh.pillMaterial;
+  cup.pillColor = fresh.pillColor;
   cup.form = fresh.form;
   cup.bubbles = fresh.bubbles;
   cup.droplets = fresh.droplets;
@@ -503,8 +491,10 @@ function updateCup(cup, time, dt, sound) {
     cup.pillRoot.visible = dissolveProgress < 0.995;
     const ease = dissolveProgress * dissolveProgress * (3 - 2 * dissolveProgress);
     cup.pillRoot.position.y = cup.waterY - 0.48 + Math.sin(time * 2.2) * 0.012;
-    cup.pillRoot.scale.setScalar(1 - ease * 0.82);
-    cup.pillMaterial.opacity = Math.max(0, 1 - ease * 1.05);
+    cup.pillRoot.scale.setScalar(1 - ease * 0.92);
+    cup.pillMaterial.color.copy(cup.pillColor).lerp(DISSOLVED_TINT, ease * 0.88);
+    cup.pillMaterial.emissive.copy(cup.pillColor).multiplyScalar(0.035 * (1 - ease));
+    cup.pillMaterial.roughness = 0.34 + ease * 0.45;
     cup.pillRoot.rotation.y += dt * 0.7;
     cup.bubbleClock -= dt;
     if (cup.bubbleClock <= 0) {
@@ -623,6 +613,7 @@ async function start() {
   table.receiveShadow = true;
   scene.add(table);
 
+  medicineGeometries = await loadMedicineGeometries();
   const cups = [buildCup(0, 0), buildCup(1, 1)];
   cups[0].root.position.x = BASE_X;
   cups[1].root.position.x = BASE_X + 4.4;
