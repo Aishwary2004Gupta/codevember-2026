@@ -16,9 +16,9 @@ const forms = [
   { name: 'HEART · GEL', material: 'GELATIN COAT', color: 0xd86274, shape: 'heart', finish: { roughness: 0.13, metalness: 0, clearcoat: 1, sheen: 0.2 } }
 ];
 const glassKinds = [
-  { name: 'FLARED TUMBLER', height: 1.96, bottomRadius: 0.67, topRadius: 0.82, coaster: 0x9f785d },
-  { name: 'TALL HIGHBALL', height: 2.12, bottomRadius: 0.70, topRadius: 0.75, coaster: 0x758b88 },
-  { name: 'LOW WATER GLASS', height: 1.84, bottomRadius: 0.69, topRadius: 0.85, coaster: 0xb4946d }
+  { name: 'FLARED TUMBLER', height: 1.96, bottomRadius: 0.67, topRadius: 0.82, coaster: 0x899c98 },
+  { name: 'TALL HIGHBALL', height: 2.12, bottomRadius: 0.70, topRadius: 0.75, coaster: 0x829897 },
+  { name: 'LOW WATER GLASS', height: 1.84, bottomRadius: 0.69, topRadius: 0.85, coaster: 0x9aa49b }
 ];
 const BASE_Y = -1;
 const WATER_FRACTION = 0.57;
@@ -310,7 +310,7 @@ function buildCup(formIndex, glassIndex) {
   coaster.castShadow = true;
   coaster.receiveShadow = true;
   root.add(coaster);
-  const coasterEdge = new THREE.Mesh(new THREE.TorusGeometry(0.91, 0.016, 8, 96), new THREE.MeshStandardMaterial({ color: 0xd1c0a6, metalness: 0.15, roughness: 0.38 }));
+  const coasterEdge = new THREE.Mesh(new THREE.TorusGeometry(0.91, 0.016, 8, 96), new THREE.MeshStandardMaterial({ color: 0xdde8e4, metalness: 0.15, roughness: 0.38 }));
   coasterEdge.rotation.x = Math.PI / 2;
   coasterEdge.position.y = bottom - 0.012;
   root.add(coasterEdge);
@@ -347,7 +347,7 @@ function buildCup(formIndex, glassIndex) {
   baseRing.position.y = bottom + 0.06;
   root.add(baseRing);
 
-  const waterMaterial = new THREE.MeshPhysicalMaterial({ color: 0xf5ffff, roughness: 0.055, metalness: 0, transmission: 0.99, thickness: 0.08, ior: 1.12, attenuationColor: new THREE.Color(0xd8f9fb), attenuationDistance: 18, clearcoat: 0.34, clearcoatRoughness: 0.045, envMapIntensity: 0.9 });
+  const waterMaterial = new THREE.MeshPhysicalMaterial({ color: 0xe8fbfb, roughness: 0.055, metalness: 0, transmission: 1, thickness: 0.035, ior: 1.06, attenuationColor: new THREE.Color(0xe7ffff), attenuationDistance: 42, clearcoat: 0.2, clearcoatRoughness: 0.045, envMapIntensity: 0.7 });
   const water = new THREE.Mesh(new THREE.CylinderGeometry(waterTopRadius, waterBottomRadius, waterHeight, 96, 1, false), waterMaterial);
   water.position.y = waterBottom + waterHeight / 2;
   water.receiveShadow = true;
@@ -410,7 +410,7 @@ function buildCup(formIndex, glassIndex) {
     root.add(mesh);
     return { mesh, active: false, age: 0, life: 1, x: 0, y: 0, z: 0, vx: 0, vz: 0 };
   });
-  const splashGeo = new THREE.SphereGeometry(0.022, 10, 8);
+  const splashGeo = new THREE.SphereGeometry(0.034, 12, 10);
   const splashMat = new THREE.MeshBasicMaterial({ color: 0xd8ffff, transparent: true, opacity: 0.7, depthWrite: false });
   const droplets = Array.from({ length: 25 }, () => {
     const mesh = new THREE.Mesh(splashGeo, splashMat);
@@ -481,7 +481,7 @@ function startSplash(cup, sound, firstPour = false) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 0.3 + Math.random() * 0.75;
     drop.vx = Math.cos(angle) * speed;
-    drop.vy = 0.48 + Math.random() * 0.95;
+    drop.vy = 0.72 + Math.random() * 1.08;
     drop.vz = Math.sin(angle) * speed;
     drop.mesh.visible = true;
   });
@@ -598,7 +598,7 @@ function updateCup(cup, time, dt, sound) {
 
 function makePourRig(scene) {
   const vessel = new THREE.Group();
-  vessel.position.set(1.02, 1.78, 0.05);
+  vessel.position.set(1.02, 1.48, 0.05);
   vessel.rotation.set(0.08, 0, -0.48);
   vessel.scale.setScalar(0.74);
   const vesselProfile = [
