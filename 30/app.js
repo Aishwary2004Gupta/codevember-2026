@@ -436,7 +436,8 @@ function createWaterfall(scene) {
   let previousImpact = 0;
   const direction = new THREE.Vector3(0, 1, 0);
   const update = (form, time, dt, audio, pool) => {
-    const impactY = OBJECT_Y + form.top + 0.015;
+    const dissolve = THREE.MathUtils.clamp((time - DISSOLVE_START) / DISSOLVE_DURATION, 0, 1);
+    const impactY = THREE.MathUtils.lerp(OBJECT_Y + form.top + 0.015, -0.82, dissolve);
     const length = Math.max(0.2, WATER_TOP - impactY);
     [outer, core].forEach((mesh) => {
       mesh.position.set(0, impactY + length / 2, 0);
@@ -449,7 +450,6 @@ function createWaterfall(scene) {
       bead.scale.setScalar(0.62 + 0.28 * Math.sin(time * 8 + index));
     });
 
-    const dissolve = THREE.MathUtils.clamp((time - DISSOLVE_START) / DISSOLVE_DURATION, 0, 1);
     const rebuild = time < REVEAL_DURATION ? 1 - THREE.MathUtils.smoothstep(time, 0, REVEAL_DURATION) : 0;
     const front = time < REVEAL_DURATION ? form.span * (1 - rebuild) : dissolve * form.span;
     if (time >= DISSOLVE_START && time < DISSOLVE_START + DISSOLVE_DURATION) {
