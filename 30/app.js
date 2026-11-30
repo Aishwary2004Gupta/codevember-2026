@@ -1,172 +1,96 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 
 const canvas = document.querySelector('#scene');
 const sceneError = document.querySelector('#scene-error');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const previewMode = new URLSearchParams(location.search).has('preview');
 document.body.classList.toggle('preview', previewMode);
 
-const forms = [
-  { name: 'ROUND · CHALK', material: 'POROUS CALCIUM', color: 0xe9b66f, shape: 'round', finish: { roughness: 0.76, metalness: 0, clearcoat: 0.04, sheen: 0.18 } },
-  { name: 'CAPLET · GLAZE', material: 'SUGAR SHELL', color: 0xe87865, shape: 'capsule', finish: { roughness: 0.19, metalness: 0, clearcoat: 0.88, sheen: 0.08 } },
-  { name: 'STAR · CITRATE', material: 'EFFERVESCENT SALT', color: 0xf2cf52, shape: 'star', finish: { roughness: 0.58, metalness: 0, clearcoat: 0.12, sheen: 0.32 } },
-  { name: 'HEX · MINERAL', material: 'CRYSTALLINE SALT', color: 0x55ac96, shape: 'hex', finish: { roughness: 0.22, metalness: 0.12, clearcoat: 0.74, sheen: 0.04 } },
-  { name: 'BLOOM · PEARL', material: 'PRESSED SUGAR', color: 0x8173c7, shape: 'flower', finish: { roughness: 0.24, metalness: 0.18, clearcoat: 0.6, sheen: 0.42 } },
-  { name: 'HEART · GEL', material: 'GELATIN COAT', color: 0xd86274, shape: 'heart', finish: { roughness: 0.13, metalness: 0, clearcoat: 1, sheen: 0.2 } }
+const OBJECT_Y = -0.02;
+const WATER_TOP = 3.5;
+const CYCLE_DURATION = 11.4;
+const REVEAL_DURATION = 1.1;
+const DISSOLVE_START = 1.45;
+const DISSOLVE_DURATION = 8.35;
+const SHARD_COUNT = 1120;
+const FORM_DEFS = [
+  { name: 'SKULL', material: 'CHALK · CALCITE', asset: 'skull.obj', color: 0xe2d6bd, roughness: 0.37, metalness: 0.02, clearcoat: 0.28 },
+  { name: 'DONUT', material: 'GLAZE · CARAMEL', type: 'donut', color: 0xb96d39, roughness: 0.19, metalness: 0.04, clearcoat: 0.94 },
+  { name: 'ASTRONAUT', material: 'CERAMIC · TITANIUM', asset: 'astronaut.obj', color: 0xa9c8cb, roughness: 0.23, metalness: 0.48, clearcoat: 0.88 },
+  { name: 'HAND', material: 'PORCELAIN · CLAY', asset: 'hand.obj', color: 0xd8b6a0, roughness: 0.28, metalness: 0.02, clearcoat: 0.52 },
+  { name: 'METEOR', material: 'BASALT · MINERAL', type: 'rock', color: 0x8caaa8, roughness: 0.61, metalness: 0.16, clearcoat: 0.14 },
+  { name: 'DUCK', material: 'SALT · PINK HALITE', asset: 'duck.obj', color: 0xd77883, roughness: 0.34, metalness: 0.02, clearcoat: 0.42 }
 ];
-const glassKinds = [
-  { name: 'FLARED TUMBLER', height: 1.96, bottomRadius: 0.67, topRadius: 0.82, coaster: 0x899c98 },
-  { name: 'TALL HIGHBALL', height: 2.12, bottomRadius: 0.70, topRadius: 0.75, coaster: 0x829897 },
-  { name: 'LOW WATER GLASS', height: 1.84, bottomRadius: 0.69, topRadius: 0.85, coaster: 0x9aa49b }
-];
-const BASE_Y = -1;
-const WATER_FRACTION = 0.57;
-const SWAP_START = 7.3;
-const LAP_DURATION = 8.65;
-const BASE_X = 0.48;
-const POP_DURATION = 0.72;
-const POUR_START = 1.05;
-const POUR_END = 6.35;
-const DISSOLVE_START = 1.8;
-const DISSOLVE_DURATION = 4.55;
-const DISSOLVED_TINT = new THREE.Color(0x79c5ca);
-let medicineGeometries = [];
 
 class DissolveAudio {
   constructor() {
     this.context = null;
     this.master = null;
-    this.noise = null;
-    this.fizzGain = null;
-    this.pourGain = null;
     this.enabled = false;
+    this.waterGain = null;
+    this.fizzGain = null;
+    this.noise = null;
     this.fizzActive = false;
-    this.fizzCommandEnabled = false;
-    this.pourActive = false;
-    this.pourCommandEnabled = false;
   }
   async initialize() {
     if (this.context) return;
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) return;
-    this.context = new Context();
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    this.context = new AudioContextClass();
     this.master = this.context.createGain();
     this.master.gain.value = 0;
     this.master.connect(this.context.destination);
-    const buffer = this.context.createBuffer(1, this.context.sampleRate * 2, this.context.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * 0.5;
-    this.noise = buffer;
-    this.makeFizzLoop();
-    this.makePourLoop();
+    this.noise = this.context.createBuffer(1, this.context.sampleRate * 2, this.context.sampleRate);
+    const samples = this.noise.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * 0.45;
+    this.waterGain = this.makeNoiseLoop('lowpass', 1500, 0.0001);
+    this.fizzGain = this.makeNoiseLoop('highpass', 1300, 0.0001);
+  }
+  makeNoiseLoop(filterType, frequency, initialGain) {
+    const source = this.context.createBufferSource();
+    source.buffer = this.noise;
+    source.loop = true;
+    const filter = this.context.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.value = frequency;
+    const gain = this.context.createGain();
+    gain.gain.value = initialGain;
+    source.connect(filter).connect(gain).connect(this.master);
+    source.start();
+    return gain;
   }
   async toggle() {
-    this.enabled = !this.enabled;
     await this.initialize();
-    if (!this.context) { this.enabled = false; return false; }
+    if (!this.context) return false;
+    this.enabled = !this.enabled;
     await this.context.resume();
-    this.master.gain.setTargetAtTime(this.enabled ? 0.38 : 0, this.context.currentTime, 0.08);
-    this.fizzCommandEnabled = false;
-    this.fizz(this.fizzActive);
-    this.pourCommandEnabled = false;
-    this.pour(this.pourActive);
+    this.master.gain.setTargetAtTime(this.enabled ? 0.42 : 0, this.context.currentTime, 0.08);
+    this.waterGain.gain.setTargetAtTime(this.enabled ? 0.055 : 0.0001, this.context.currentTime, 0.14);
+    this.fizzGain.gain.setTargetAtTime(this.enabled && this.fizzActive ? 0.1 : 0.0001, this.context.currentTime, 0.16);
     return this.enabled;
   }
-  makeFizzLoop() {
-    const source = this.context.createBufferSource();
-    source.buffer = this.noise;
-    source.loop = true;
-    const high = this.context.createBiquadFilter();
-    high.type = 'highpass';
-    high.frequency.value = 1100;
-    const low = this.context.createBiquadFilter();
-    low.type = 'lowpass';
-    low.frequency.value = 7200;
-    this.fizzGain = this.context.createGain();
-    this.fizzGain.gain.value = 0.0001;
-    source.connect(high).connect(low).connect(this.fizzGain).connect(this.master);
-    source.start();
-    this.fizzSource = source;
-  }
-  makePourLoop() {
-    const source = this.context.createBufferSource();
-    source.buffer = this.noise;
-    source.loop = true;
-    const low = this.context.createBiquadFilter();
-    low.type = 'highpass';
-    low.frequency.value = 180;
-    const body = this.context.createBiquadFilter();
-    body.type = 'bandpass';
-    body.frequency.value = 620;
-    body.Q.value = 0.42;
-    this.pourGain = this.context.createGain();
-    this.pourGain.gain.value = 0.0001;
-    source.connect(low).connect(body).connect(this.pourGain).connect(this.master);
-    source.start();
-    this.pourSource = source;
-  }
   fizz(active) {
-    const changed = this.fizzActive !== active;
     this.fizzActive = active;
-    if (!this.enabled || !this.context || !this.fizzGain) { this.fizzCommandEnabled = false; return; }
-    if (!changed && this.fizzCommandEnabled) return;
-    this.fizzGain.gain.setTargetAtTime(active ? 0.13 : 0.0001, this.context.currentTime, active ? 0.12 : 0.32);
-    this.fizzCommandEnabled = true;
-  }
-  pour(active) {
-    const changed = this.pourActive !== active;
-    this.pourActive = active;
-    if (!this.enabled || !this.context || !this.pourGain) { this.pourCommandEnabled = false; return; }
-    if (!changed && this.pourCommandEnabled) return;
-    this.pourGain.gain.setTargetAtTime(active ? 0.075 : 0.0001, this.context.currentTime, active ? 0.16 : 0.24);
-    this.pourCommandEnabled = true;
-  }
-  chime() {
     if (!this.enabled || !this.context) return;
-    const now = this.context.currentTime;
-    [740, 1110, 1480, 1990].forEach((frequency, index) => {
-      const oscillator = this.context.createOscillator();
-      const gain = this.context.createGain();
-      oscillator.type = 'sine';
-      oscillator.frequency.setValueAtTime(frequency * (0.99 + Math.random() * 0.02), now);
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.055 / (index + 1), now + 0.018);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.15 + index * 0.12);
-      oscillator.connect(gain).connect(this.master);
-      oscillator.start(now);
-      oscillator.stop(now + 1.45);
-    });
+    this.fizzGain.gain.setTargetAtTime(active ? 0.1 : 0.0001, this.context.currentTime, active ? 0.1 : 0.26);
   }
   splash() {
     if (!this.enabled || !this.context) return;
     const now = this.context.currentTime;
-    const low = this.context.createOscillator();
-    const lowGain = this.context.createGain();
-    low.type = 'sine';
-    low.frequency.setValueAtTime(220, now);
-    low.frequency.exponentialRampToValueAtTime(74, now + 0.32);
-    lowGain.gain.setValueAtTime(0.0001, now);
-    lowGain.gain.exponentialRampToValueAtTime(0.16, now + 0.018);
-    lowGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.46);
-    low.connect(lowGain).connect(this.master);
-    low.start(now);
-    low.stop(now + 0.5);
-
     const noise = this.context.createBufferSource();
     const filter = this.context.createBiquadFilter();
     const gain = this.context.createGain();
     noise.buffer = this.noise;
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1250, now);
-    filter.frequency.exponentialRampToValueAtTime(480, now + 0.3);
-    filter.Q.value = 0.65;
+    filter.frequency.value = 850 + Math.random() * 800;
+    filter.Q.value = 0.7;
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.13, now + 0.025);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+    gain.gain.exponentialRampToValueAtTime(0.09, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
     noise.connect(filter).connect(gain).connect(this.master);
     noise.start(now);
-    noise.stop(now + 0.42);
+    noise.stop(now + 0.39);
   }
   bubble() {
     if (!this.enabled || !this.context) return;
@@ -174,542 +98,501 @@ class DissolveAudio {
     const oscillator = this.context.createOscillator();
     const gain = this.context.createGain();
     oscillator.type = 'sine';
-    oscillator.frequency.setValueAtTime(660 + Math.random() * 460, now);
-    oscillator.frequency.exponentialRampToValueAtTime(330 + Math.random() * 180, now + 0.1);
+    oscillator.frequency.setValueAtTime(520 + Math.random() * 540, now);
+    oscillator.frequency.exponentialRampToValueAtTime(260 + Math.random() * 160, now + 0.12);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.025, now + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+    gain.gain.exponentialRampToValueAtTime(0.018, now + 0.009);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
     oscillator.connect(gain).connect(this.master);
     oscillator.start(now);
-    oscillator.stop(now + 0.15);
+    oscillator.stop(now + 0.17);
   }
   dispose() {
-    if (this.fizzSource) this.fizzSource.stop();
-    if (this.pourSource) this.pourSource.stop();
     if (this.context) this.context.close();
   }
 }
 
-async function loadMedicineGeometries() {
-  const loader = new OBJLoader();
-  return Promise.all(forms.map(async (form) => {
-    const url = new URL(`./assets/tablet-${form.shape}.obj`, import.meta.url).href;
-    const object = await loader.loadAsync(url);
-    let geometry = null;
-    object.traverse((child) => { if (!geometry && child.isMesh) geometry = child.geometry.clone(); });
-    if (!geometry) throw new Error(`No mesh found in ${form.shape} tablet OBJ`);
-    geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    object.traverse((child) => {
-      if (child.geometry) child.geometry.dispose();
-      if (child.material) child.material.dispose();
-    });
-    return geometry;
-  }));
+function parseOBJ(text, targetHeight = 1.38, maxWidth = 1.34) {
+  const vertices = [];
+  const faces = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith('v ')) {
+      const values = line.split(/\s+/).slice(1, 4).map(Number);
+      if (values.length === 3 && values.every(Number.isFinite)) vertices.push(values);
+    } else if (line.startsWith('f ')) {
+      const ids = line.split(/\s+/).slice(1).map((part) => {
+        const id = Number.parseInt(part.split('/')[0], 10);
+        return id < 0 ? vertices.length + id : id - 1;
+      }).filter((id) => id >= 0 && id < vertices.length);
+      for (let i = 1; i < ids.length - 1; i++) faces.push([ids[0], ids[i], ids[i + 1]]);
+    }
+  }
+  if (!vertices.length || !faces.length) throw new Error('OBJ model has no triangle geometry.');
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const point of vertices) for (let axis = 0; axis < 3; axis++) {
+    min[axis] = Math.min(min[axis], point[axis]);
+    max[axis] = Math.max(max[axis], point[axis]);
+  }
+  const originalHeight = Math.max(max[1] - min[1], 0.00001);
+  const originalWidth = Math.max(max[0] - min[0], max[2] - min[2], 0.00001);
+  const scale = Math.min(targetHeight / originalHeight, maxWidth / originalWidth);
+  const smoothNormals = new Float64Array(vertices.length * 3);
+  for (const [ia, ib, ic] of faces) {
+    const a = vertices[ia], b = vertices[ib], c = vertices[ic];
+    const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+    for (const id of [ia, ib, ic]) for (let axis = 0; axis < 3; axis++) smoothNormals[id * 3 + axis] += n[axis];
+  }
+  const positions = new Float32Array(faces.length * 9);
+  const normals = new Float32Array(faces.length * 9);
+  let cursor = 0;
+  for (const face of faces) for (const id of face) {
+    const p = vertices[id];
+    positions.set([(p[0] - (min[0] + max[0]) * 0.5) * scale, (p[1] - (min[1] + max[1]) * 0.5) * scale, (p[2] - (min[2] + max[2]) * 0.5) * scale], cursor);
+    const nx = smoothNormals[id * 3], ny = smoothNormals[id * 3 + 1], nz = smoothNormals[id * 3 + 2];
+    const length = Math.hypot(nx, ny, nz) || 1;
+    normals.set([nx / length, ny / length, nz / length], cursor);
+    cursor += 3;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
 }
 
-function makeDyeSystem(root) {
-  const count = 150;
-  const positions = new Float32Array(count * 3);
-  const colors = new Float32Array(count * 3);
-  const alpha = new Float32Array(count);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geometry.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
+function makeDonut() {
+  const geometry = new THREE.TorusGeometry(0.47, 0.22, 44, 128);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function makeRock() {
+  const geometry = new THREE.IcosahedronGeometry(0.68, 4);
+  const position = geometry.getAttribute('position');
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    const n = 1 + 0.11 * Math.sin(x * 13.7 + Math.sin(z * 9.2)) + 0.055 * Math.sin(y * 21 + z * 16);
+    position.setXYZ(i, x * n * 0.96, y * n * 0.88, z * n);
+  }
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function fieldAt(x, y, z, top) {
+  const noise = Math.sin(x * 11.4 + Math.sin(y * 10.2 + z * 13.7)) * 0.018
+    + Math.sin(x * 26.3 + z * 19.1 + y * 7.5) * 0.008;
+  return Math.hypot(x, z) * 0.76 + Math.max(0, top - y) * 0.44 + noise;
+}
+
+function sampleSurface(geometry, top, count = SHARD_COUNT) {
+  const position = geometry.getAttribute('position');
+  const triangles = [];
+  let totalArea = 0;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const ab = new THREE.Vector3(), ac = new THREE.Vector3();
+  for (let i = 0; i < position.count; i += 3) {
+    a.fromBufferAttribute(position, i);
+    b.fromBufferAttribute(position, i + 1);
+    c.fromBufferAttribute(position, i + 2);
+    const area = ab.subVectors(b, a).cross(ac.subVectors(c, a)).length() * 0.5;
+    if (area <= 1e-9) continue;
+    totalArea += area;
+    triangles.push({ a: a.clone(), b: b.clone(), c: c.clone(), area, cumulative: totalArea });
+  }
+  if (!triangles.length) return [];
+  const result = [];
+  for (let i = 0; i < count; i++) {
+    const target = Math.random() * totalArea;
+    let low = 0, high = triangles.length - 1;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (triangles[middle].cumulative < target) low = middle + 1;
+      else high = middle;
+    }
+    const tri = triangles[low];
+    const r1 = Math.sqrt(Math.random()), r2 = Math.random();
+    const point = tri.a.clone().multiplyScalar(1 - r1)
+      .addScaledVector(tri.b, r1 * (1 - r2))
+      .addScaledVector(tri.c, r1 * r2);
+    result.push({ point, field: fieldAt(point.x, point.y, point.z, top), spawned: false });
+  }
+  result.sort((left, right) => left.field - right.field);
+  return result;
+}
+
+function createErosionMaterial(form, top, span) {
+  const material = new THREE.MeshPhysicalMaterial({
+    color: form.color,
+    roughness: form.roughness,
+    metalness: form.metalness,
+    clearcoat: form.clearcoat,
+    clearcoatRoughness: Math.max(0.04, form.roughness * 0.42),
+    sheen: form.id === 'skull' || form.id === 'hand' ? 0.2 : 0.08,
+    sheenColor: new THREE.Color(form.color).lerp(new THREE.Color(0xffffff), 0.48),
+    envMapIntensity: 1.25,
+    side: THREE.DoubleSide
+  });
+  const uniforms = { front: { value: span }, top: { value: OBJECT_Y + top }, span: { value: span } };
+  material.userData.erosionUniforms = uniforms;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uErodeFront = uniforms.front;
+    shader.uniforms.uErodeTop = uniforms.top;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vErodeWorld;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvErodeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vErodeWorld;\nuniform float uErodeFront;\nuniform float uErodeTop;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float erosionNoise = sin(vErodeWorld.x * 11.4 + sin(vErodeWorld.y * 10.2 + vErodeWorld.z * 13.7)) * 0.018
+          + sin(vErodeWorld.x * 26.3 + vErodeWorld.z * 19.1 + vErodeWorld.y * 7.5) * 0.008;
+        float erosionField = length(vErodeWorld.xz) * 0.76 + max(0.0, uErodeTop - vErodeWorld.y) * 0.44 + erosionNoise;
+        float erosionEdge = erosionField - uErodeFront;
+        if (erosionEdge < 0.0) discard;
+        float wetEdge = 1.0 - smoothstep(0.012, 0.085, erosionEdge);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.93, 0.98), wetEdge * 0.96);
+        diffuseColor.rgb *= 1.0 - wetEdge * 0.12;`);
+    material.userData.shader = shader;
+  };
+  material.customProgramCacheKey = () => 'day30-surface-erosion-v1';
+  return { material, uniforms };
+}
+
+async function loadForm(form) {
+  let geometry;
+  if (form.type === 'donut') geometry = makeDonut();
+  else if (form.type === 'rock') geometry = makeRock();
+  else {
+    const url = new URL(`./assets/${form.asset}`, import.meta.url);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Could not load ${form.asset}`);
+    geometry = parseOBJ(await response.text());
+  }
+  if (geometry.index) geometry = geometry.toNonIndexed();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  const bounds = geometry.boundingBox;
+  const top = bounds.max.y;
+  const width = Math.max(Math.abs(bounds.min.x), Math.abs(bounds.max.x), Math.abs(bounds.min.z), Math.abs(bounds.max.z));
+  const height = bounds.max.y - bounds.min.y;
+  const radial = Math.hypot(Math.max(Math.abs(bounds.min.x), Math.abs(bounds.max.x)), Math.max(Math.abs(bounds.min.z), Math.abs(bounds.max.z)));
+  const span = radial * 0.76 + height * 0.44 + 0.055;
+  const { material, uniforms } = createErosionMaterial(form, top, span);
+  const model = new THREE.Mesh(geometry, material);
+  model.castShadow = true;
+  model.receiveShadow = true;
+  model.position.y = OBJECT_Y;
+  model.visible = false;
+  const samples = sampleSurface(geometry, top);
+  return { ...form, geometry, model, top, height, width, span, uniforms, samples, sampleCursor: 0 };
+}
+
+function createBackdrop(scene) {
   const material = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.NormalBlending,
-    uniforms: { uSize: { value: 0.24 } },
-    vertexShader: `attribute vec3 color; attribute float aAlpha; uniform float uSize; varying float vAlpha; varying vec3 vColor; void main(){ vAlpha=aAlpha; vColor=color; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=clamp(uSize*(250.0/max(1.0,-mv.z)),1.0,24.0); gl_Position=projectionMatrix*mv;}`,
+    vertexShader: `varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
     fragmentShader: `
-      varying float vAlpha;
-      varying vec3 vColor;
+      varying vec2 vUv;
       void main(){
-        float d=length(gl_PointCoord-vec2(.5));
-        float soft=1.0-smoothstep(.16,.5,d);
-        gl_FragColor=vec4(vColor,soft*vAlpha);
+        float h=vUv.y;
+        vec3 low=vec3(0.025,0.075,0.094);
+        vec3 high=vec3(0.105,0.205,0.225);
+        vec3 color=mix(low,high,smoothstep(0.0,0.92,h));
+        float glow=exp(-length((vUv-vec2(.5,.61))*vec2(2.2,1.35))*3.2);
+        float veil=sin(vUv.y*7.0+vUv.x*2.4)*0.018;
+        color+=vec3(.17,.25,.24)*glow*.56;
+        color+=veil;
+        gl_FragColor=vec4(color,1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-      }
-    `
+      }`
   });
-  const points = new THREE.Points(geometry, material);
-  points.frustumCulled = false;
-  root.add(points);
-  const particles = Array.from({ length: count }, () => ({ active: false, age: 0, life: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, color: new THREE.Color() }));
-  const positionAttribute = geometry.getAttribute('position');
-  const colorAttribute = geometry.getAttribute('color');
-  const alphaAttribute = geometry.getAttribute('aAlpha');
-  return {
-    particles,
-    emit(origin, color, amount = 1) {
-      for (let i = 0; i < amount; i++) {
-        const particle = particles.find((item) => !item.active);
-        if (!particle) break;
-        particle.active = true;
-        particle.age = 0;
-        particle.life = 0.9 + Math.random() * 1.2;
-        particle.x = origin.x + (Math.random() - 0.5) * 0.1;
-        particle.y = origin.y + (Math.random() - 0.5) * 0.08;
-        particle.z = origin.z + (Math.random() - 0.5) * 0.1;
-        particle.vx = (Math.random() - 0.5) * 0.24;
-        particle.vy = 0.1 + Math.random() * 0.24;
-        particle.vz = (Math.random() - 0.5) * 0.24;
-        particle.color.set(color).lerp(new THREE.Color(0xfff5dc), Math.random() * 0.4);
-      }
-    },
-    update(dt, waterY) {
-      for (let i = 0; i < count; i++) {
-        const particle = particles[i];
-        if (particle.active) {
-          particle.age += dt;
-          const swirl = Math.sin(particle.age * 3.2 + i) * 0.05;
-          particle.x += (particle.vx + swirl) * dt;
-          particle.y += particle.vy * dt;
-          particle.z += (particle.vz + Math.cos(particle.age * 2.6 + i) * 0.035) * dt;
-          if (particle.age >= particle.life || particle.y > waterY - 0.05 || Math.hypot(particle.x, particle.z) > 0.55) particle.active = false;
-        }
-        positions[i * 3] = particle.active ? particle.x : 0;
-        positions[i * 3 + 1] = particle.active ? particle.y : -5;
-        positions[i * 3 + 2] = particle.active ? particle.z : 0;
-        colors[i * 3] = particle.color.r;
-        colors[i * 3 + 1] = particle.color.g;
-        colors[i * 3 + 2] = particle.color.b;
-        const life = particle.active ? Math.min(particle.age / 0.15, 1) * Math.min((particle.life - particle.age) / 0.35, 1) : 0;
-        alpha[i] = Math.max(0, life) * 0.46;
-      }
-      positionAttribute.needsUpdate = true;
-      colorAttribute.needsUpdate = true;
-      alphaAttribute.needsUpdate = true;
-    }
-  };
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(30, 18), material);
+  wall.position.set(0, 1.3, -3.5);
+  wall.renderOrder = -10;
+  scene.add(wall);
 }
 
-function buildCup(formIndex, glassIndex) {
-  const kind = glassKinds[glassIndex % glassKinds.length];
-  const bottom = BASE_Y;
-  const top = bottom + kind.height;
-  const wall = 0.07;
-  const insideBottom = bottom + 0.13;
-  const innerBottomRadius = kind.bottomRadius - wall;
-  const innerTopRadius = kind.topRadius - wall;
-  const innerAt = (y) => THREE.MathUtils.lerp(innerBottomRadius, innerTopRadius, THREE.MathUtils.clamp((y - insideBottom) / (top - 0.09 - insideBottom), 0, 1));
-  const waterY = bottom + kind.height * WATER_FRACTION;
-  const waterBottom = insideBottom + 0.015;
-  const waterHeight = waterY - waterBottom;
-  const waterBottomRadius = innerAt(waterBottom) - 0.018;
-  const waterTopRadius = innerAt(waterY) - 0.018;
-  const root = new THREE.Group();
-  root.scale.setScalar(1.04);
-  const coasterMat = new THREE.MeshStandardMaterial({ color: kind.coaster, roughness: 0.75 });
-  const coaster = new THREE.Mesh(new THREE.CylinderGeometry(0.91, 0.94, 0.13, 96), coasterMat);
-  coaster.position.y = bottom - 0.065;
-  coaster.castShadow = true;
-  coaster.receiveShadow = true;
-  root.add(coaster);
-  const coasterEdge = new THREE.Mesh(new THREE.TorusGeometry(0.91, 0.016, 8, 96), new THREE.MeshStandardMaterial({ color: 0xdde8e4, metalness: 0.15, roughness: 0.38 }));
-  coasterEdge.rotation.x = Math.PI / 2;
-  coasterEdge.position.y = bottom - 0.012;
-  root.add(coasterEdge);
-
-  const profile = [
-    new THREE.Vector2(0, bottom + 0.105),
-    new THREE.Vector2(kind.bottomRadius - 0.11, bottom + 0.105),
-    new THREE.Vector2(kind.bottomRadius - 0.06, bottom + 0.075),
-    new THREE.Vector2(innerBottomRadius, insideBottom),
-    new THREE.Vector2(innerAt(top - 0.11), top - 0.11),
-    new THREE.Vector2(kind.topRadius - 0.035, top - 0.075),
-    new THREE.Vector2(kind.topRadius + 0.005, top - 0.028),
-    new THREE.Vector2(kind.topRadius + 0.025, top - 0.045),
-    new THREE.Vector2(kind.topRadius - 0.018, top - 0.09),
-    new THREE.Vector2(kind.bottomRadius + 0.045, bottom + 0.04),
-    new THREE.Vector2(kind.bottomRadius + 0.025, bottom + 0.012),
-    new THREE.Vector2(0, bottom + 0.012)
-  ];
-  const glassGeometry = new THREE.LatheGeometry(profile, 128);
-  const glassMaterial = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.025, transmission: 1, thickness: 0.065, ior: 1.22, clearcoat: 1, clearcoatRoughness: 0.012, envMapIntensity: 1.5, side: THREE.DoubleSide });
-  const glass = new THREE.Mesh(glassGeometry, glassMaterial);
-  glass.castShadow = true;
-  glass.receiveShadow = true;
-  glass.renderOrder = 2;
-  root.add(glass);
-  const rimMaterial = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.02, transmission: 1, thickness: 0.09, ior: 1.22, clearcoat: 1, clearcoatRoughness: 0.01, envMapIntensity: 1.7 });
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(kind.topRadius + 0.006, 0.023, 12, 128), rimMaterial);
+function createGround(scene) {
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(120, 120),
+    new THREE.MeshPhysicalMaterial({ color: 0x0e2228, roughness: 0.38, metalness: 0.2, clearcoat: 0.28 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.92;
+  ground.receiveShadow = true;
+  scene.add(ground);
+  const dais = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.34, 1.42, 0.12, 128),
+    new THREE.MeshPhysicalMaterial({ color: 0x172f34, roughness: 0.27, metalness: 0.36, clearcoat: 0.45 })
+  );
+  dais.position.y = -0.94;
+  dais.receiveShadow = true;
+  dais.castShadow = true;
+  scene.add(dais);
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(1.31, 0.018, 10, 128),
+    new THREE.MeshStandardMaterial({ color: 0x72cbd0, metalness: 0.66, roughness: 0.23 })
+  );
   rim.rotation.x = Math.PI / 2;
-  rim.position.y = top - 0.04;
-  rim.castShadow = true;
-  root.add(rim);
-  const baseRing = new THREE.Mesh(new THREE.TorusGeometry(kind.bottomRadius + 0.025, 0.016, 10, 128), rimMaterial);
-  baseRing.rotation.x = Math.PI / 2;
-  baseRing.position.y = bottom + 0.06;
-  root.add(baseRing);
-
-  const waterMaterial = new THREE.MeshPhysicalMaterial({ color: 0xe8fbfb, roughness: 0.055, metalness: 0, transmission: 1, thickness: 0.035, ior: 1.06, attenuationColor: new THREE.Color(0xe7ffff), attenuationDistance: 42, clearcoat: 0.2, clearcoatRoughness: 0.045, envMapIntensity: 0.7 });
-  const water = new THREE.Mesh(new THREE.CylinderGeometry(waterTopRadius, waterBottomRadius, waterHeight, 96, 1, false), waterMaterial);
-  water.position.y = waterBottom + waterHeight / 2;
-  water.receiveShadow = true;
-  root.add(water);
-  const surfaceMaterial = new THREE.ShaderMaterial({
+  rim.position.y = -0.87;
+  scene.add(rim);
+  const waterMaterial = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uImpact: { value: 0 }, uTint: { value: new THREE.Color(0x8dd5d9) } },
-    vertexShader: `uniform float uTime; uniform float uImpact; varying vec2 vUv; varying float vWave; void main(){ vUv=uv; vec3 p=position; float r=length(p.xy); float wave=sin(r*39.0-uTime*3.3)*0.004+sin(r*24.0-uTime*2.1)*0.003; wave*=0.4+uImpact; p.z+=wave; vWave=wave; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}`,
+    uniforms: { uTime: { value: 0 }, uDye: { value: new THREE.Color(0x74d3d5) }, uAmount: { value: 0 } },
+    vertexShader: `uniform float uTime; varying vec2 vUv; varying float vRipple; void main(){vUv=uv; vec3 p=position; float r=length(p.xy); float wave=sin(r*48.0-uTime*3.2)*.004+sin(r*26.0-uTime*2.1)*.006; p.z+=wave; vRipple=wave; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}`,
     fragmentShader: `
-      uniform vec3 uTint;
       uniform float uTime;
-      uniform float uImpact;
+      uniform vec3 uDye;
+      uniform float uAmount;
       varying vec2 vUv;
-      varying float vWave;
+      varying float vRipple;
       void main(){
         float r=length(vUv-vec2(.5))*2.0;
-        float ring=sin(r*72.0-uTime*5.2);
-        float glint=pow(max(0.0,ring),14.0)*0.12;
-        float edge=1.0-smoothstep(.94,1.0,r);
-        float a=(.22+glint+uImpact*.10)*edge;
-        gl_FragColor=vec4(mix(uTint,vec3(.91,.99,1.0),glint),a);
+        float ring=pow(max(0.0,sin(r*62.0-uTime*4.0)),18.0);
+        float edge=1.0-smoothstep(.91,1.0,r);
+        vec3 base=vec3(.10,.34,.37);
+        vec3 color=mix(base,uDye,uAmount*.38);
+        color=mix(color,vec3(.67,.91,.90),ring*.36);
+        float alpha=(.6+ring*.2)*edge;
+        gl_FragColor=vec4(color,alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-      }
-    `
+      }`
   });
-  const surface = new THREE.Mesh(new THREE.CircleGeometry(waterTopRadius, 128), surfaceMaterial);
-  surface.rotation.x = -Math.PI / 2;
-  surface.position.y = waterY + 0.012;
-  surface.renderOrder = 4;
-  root.add(surface);
-  const rippleMaterial = new THREE.MeshBasicMaterial({ color: 0xe7ffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
-  const ripple = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.012, 8, 72), rippleMaterial);
-  ripple.rotation.x = Math.PI / 2;
-  ripple.position.y = waterY + 0.018;
-  ripple.visible = false;
-  ripple.renderOrder = 5;
-  root.add(ripple);
+  const water = new THREE.Mesh(new THREE.CircleGeometry(1.31, 128), waterMaterial);
+  water.rotation.x = -Math.PI / 2;
+  water.position.y = -0.868;
+  water.renderOrder = 2;
+  scene.add(water);
+  const rings = Array.from({ length: 3 }, (_, index) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.009, 8, 96), new THREE.MeshBasicMaterial({ color: 0xb5f7f7, transparent: true, opacity: 0, depthWrite: false }));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(0, -0.85 + index * 0.002, 0);
+    ring.userData.phase = index * 0.34;
+    scene.add(ring);
+    return ring;
+  });
+  return { waterMaterial, rings };
+}
 
-  const form = forms[formIndex % forms.length];
-  const pillRoot = new THREE.Group();
-  const pillColor = new THREE.Color(form.color);
-  const pillMaterial = new THREE.MeshPhysicalMaterial({ color: pillColor, emissive: pillColor, emissiveIntensity: 0.045, roughness: form.finish.roughness, metalness: form.finish.metalness, clearcoat: form.finish.clearcoat, clearcoatRoughness: 0.28, sheen: form.finish.sheen, sheenColor: 0xfff4dc, sheenRoughness: 0.52, side: THREE.DoubleSide, transparent: false, depthWrite: true });
-  const pill = new THREE.Mesh(medicineGeometries[formIndex % medicineGeometries.length].clone(), pillMaterial);
-  pill.rotation.x = Math.PI / 2;
-  pill.renderOrder = 0;
-  pill.castShadow = true;
-  pill.receiveShadow = true;
-  pillRoot.add(pill);
-  pillRoot.position.set(0, waterY - 0.62, 0);
-  pillRoot.scale.setScalar(0.12);
-  pillRoot.visible = false;
-  root.add(pillRoot);
-  const beadsGeo = new THREE.SphereGeometry(0.03, 12, 10);
-  const beadMat = new THREE.MeshPhysicalMaterial({ color: 0xeaffff, roughness: 0.05, metalness: 0, transmission: 0.48, thickness: 0.16, ior: 1.16, clearcoat: 1, transparent: true, opacity: 0.58, depthWrite: false });
-  const bubbles = Array.from({ length: 42 }, () => {
-    const mesh = new THREE.Mesh(beadsGeo, beadMat);
+function streamMaterial(color, alpha) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, uAlpha: { value: alpha }, uTint: { value: new THREE.Color(color) } },
+    vertexShader: `varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uAlpha;
+      uniform vec3 uTint;
+      varying vec2 vUv;
+      void main(){
+        float strand=pow(max(0.0,sin(vUv.x*71.0+sin(vUv.y*9.0-uTime*2.3)*1.4)),8.0);
+        float flow=pow(max(0.0,sin(vUv.y*46.0-uTime*16.0+sin(vUv.y*5.0)*2.0)),14.0);
+        float edge=1.0-smoothstep(.35,.5,abs(vUv.x-.5));
+        float alpha=edge*uAlpha*(.42+strand*.34+flow*.34);
+        vec3 tint=mix(uTint,vec3(1.0),flow*.78+strand*.48);
+        gl_FragColor=vec4(tint,alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+}
+
+function createWaterfall(scene) {
+  const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.12, 1, 32, 18, true), streamMaterial(0x6cc5d0, 0.34));
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.047, 1, 24, 16, true), streamMaterial(0xe7ffff, 0.74));
+  outer.position.x = 0;
+  core.position.x = 0;
+  outer.renderOrder = 3;
+  core.renderOrder = 4;
+  scene.add(outer, core);
+  const beadGeometry = new THREE.SphereGeometry(0.031, 14, 12);
+  const beadMaterial = new THREE.MeshPhysicalMaterial({ color: 0xc7f9fa, roughness: 0.035, metalness: 0, transmission: 0.72, thickness: 0.06, ior: 1.04, clearcoat: 1, transparent: true, opacity: 0.86, depthWrite: false });
+  const beads = Array.from({ length: 13 }, (_, index) => {
+    const bead = new THREE.Mesh(beadGeometry, beadMaterial);
+    bead.userData.phase = index / 13;
+    scene.add(bead);
+    return bead;
+  });
+  const splashGeometry = new THREE.SphereGeometry(0.024, 12, 10);
+  const splashMaterial = new THREE.MeshPhysicalMaterial({ color: 0xc5faff, roughness: 0.045, metalness: 0, transmission: 0.52, thickness: 0.09, ior: 1.05, clearcoat: 1, transparent: true, opacity: 0.92, depthWrite: false });
+  const splashDrops = Array.from({ length: 96 }, () => {
+    const mesh = new THREE.Mesh(splashGeometry, splashMaterial);
     mesh.visible = false;
-    root.add(mesh);
-    return { mesh, active: false, age: 0, life: 1, x: 0, y: 0, z: 0, vx: 0, vz: 0 };
+    scene.add(mesh);
+    return { mesh, active: false, age: 0, life: 1.1, velocity: new THREE.Vector3() };
   });
-  const splashGeo = new THREE.SphereGeometry(0.034, 12, 10);
-  const splashMat = new THREE.MeshBasicMaterial({ color: 0xd8ffff, transparent: true, opacity: 0.7, depthWrite: false });
-  const droplets = Array.from({ length: 25 }, () => {
-    const mesh = new THREE.Mesh(splashGeo, splashMat);
-    mesh.visible = false;
-    root.add(mesh);
-    return { mesh, active: false, age: 0, life: 0.6, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
-  });
-  const dye = makeDyeSystem(root);
-  root.position.x = BASE_X;
-  root.scale.setScalar(1.04);
-  const cup = { root, glass, water, waterMaterial, surface, surfaceMaterial, waterY, waterTopRadius, top, bottom, kind, pillRoot, pill, pillMaterial, pillColor, form, bubbles, droplets, dye, ripple, bubbleClock: 0, dyeClock: 0, splashClock: 0 };
-  return cup;
-}
+  let splashClock = 0;
+  let previousImpact = 0;
+  const direction = new THREE.Vector3(0, 1, 0);
+  const update = (form, time, dt, audio, pool) => {
+    const impactY = OBJECT_Y + form.top + 0.015;
+    const length = Math.max(0.2, WATER_TOP - impactY);
+    [outer, core].forEach((mesh) => {
+      mesh.position.set(0, impactY + length / 2, 0);
+      mesh.scale.y = length;
+      mesh.material.uniforms.uTime.value = time;
+    });
+    beads.forEach((bead, index) => {
+      const travel = (time * 1.45 + bead.userData.phase) % 1;
+      bead.position.set(0, WATER_TOP - travel * length, Math.sin(time * 12 + index) * 0.018);
+      bead.scale.setScalar(0.62 + 0.28 * Math.sin(time * 8 + index));
+    });
 
-function resetCup(cup, formIndex, glassIndex) {
-  const parent = cup.root.parent;
-  const fresh = buildCup(formIndex, glassIndex);
-  const position = cup.root.position.clone();
-  if (parent) parent.remove(cup.root);
-  cup.root.traverse((object) => {
-    if (object.geometry) object.geometry.dispose();
-    if (object.material && !Array.isArray(object.material)) object.material.dispose();
-  });
-  cup.root = fresh.root;
-  cup.root.position.copy(position);
-  if (parent) parent.add(cup.root);
-  cup.glass = fresh.glass;
-  cup.water = fresh.water;
-  cup.waterMaterial = fresh.waterMaterial;
-  cup.surface = fresh.surface;
-  cup.surfaceMaterial = fresh.surfaceMaterial;
-  cup.waterY = fresh.waterY;
-  cup.waterTopRadius = fresh.waterTopRadius;
-  cup.top = fresh.top;
-  cup.bottom = fresh.bottom;
-  cup.kind = fresh.kind;
-  cup.pillRoot = fresh.pillRoot;
-  cup.pill = fresh.pill;
-  cup.pillMaterial = fresh.pillMaterial;
-  cup.pillColor = fresh.pillColor;
-  cup.form = fresh.form;
-  cup.bubbles = fresh.bubbles;
-  cup.droplets = fresh.droplets;
-  cup.dye = fresh.dye;
-  cup.ripple = fresh.ripple;
-  cup.bubbleClock = 0;
-  cup.dyeClock = 0;
-  cup.splashClock = 0;
-}
-
-function startSplash(cup, sound, firstPour = false) {
-  const center = cup.pillRoot.position;
-  cup.surfaceMaterial.uniforms.uImpact.value = 1;
-  cup.ripple.visible = true;
-  cup.ripple.scale.setScalar(0.3);
-  cup.ripple.material.opacity = 0.66;
-  cup.ripple.userData.age = 0;
-  cup.ripple.position.x = center.x;
-  cup.ripple.position.z = center.z;
-  cup.droplets.forEach((drop) => {
-    if (drop.active) return;
-    drop.active = true;
-    drop.age = 0;
-    drop.life = 0.38 + Math.random() * 0.38;
-    drop.x = center.x + (Math.random() - 0.5) * 0.18;
-    drop.y = cup.waterY + 0.035;
-    drop.z = center.z + (Math.random() - 0.5) * 0.18;
-    const angle = Math.random() * Math.PI * 2;
-    const speed = 0.3 + Math.random() * 0.75;
-    drop.vx = Math.cos(angle) * speed;
-    drop.vy = 0.72 + Math.random() * 1.08;
-    drop.vz = Math.sin(angle) * speed;
-    drop.mesh.visible = true;
-  });
-  if (firstPour) sound.chime();
-  sound.splash();
-}
-
-function updateCup(cup, time, dt, sound) {
-  const dissolveProgress = THREE.MathUtils.clamp((time - DISSOLVE_START) / DISSOLVE_DURATION, 0, 1);
-  const pouring = time >= POUR_START && time < POUR_END;
-  const fizzing = time >= DISSOLVE_START && time < POUR_END + 0.25;
-  const targetY = cup.waterY - 0.22;
-  const pop = THREE.MathUtils.clamp(time / POP_DURATION, 0, 1);
-  const popEase = 1 - Math.pow(1 - pop, 3);
-  const popBack = 1 + 2.70158 * Math.pow(pop - 1, 3) + 1.70158 * Math.pow(pop - 1, 2);
-
-  if (time < POUR_END + 0.3 && dissolveProgress < 1) {
-    cup.pillRoot.visible = pop > 0.015;
-    cup.pillRoot.position.y = THREE.MathUtils.lerp(cup.waterY - 0.66, targetY, popEase);
-    const orbit = time * 0.56 + (cup.form.shape.length % 4) * 0.55;
-    cup.pillRoot.position.x = Math.sin(orbit) * 0.105;
-    cup.pillRoot.position.z = Math.cos(orbit) * 0.075;
-    cup.pillRoot.scale.setScalar(time < POP_DURATION ? Math.max(0.035, 0.12 + 1.43 * popBack) : 1.55);
-    cup.pillRoot.rotation.set(Math.sin(time * 0.52) * 0.045, time * 0.62, Math.cos(time * 0.44) * 0.04);
-  } else {
-    cup.pillRoot.visible = false;
-  }
-
-  if (pouring) {
-    cup.splashClock -= dt;
-    if (cup.splashClock <= 0) {
-      const firstPour = !cup.root.userData.pourStarted;
-      cup.root.userData.pourStarted = true;
-      startSplash(cup, sound, firstPour);
-      cup.splashClock = 0.48 + Math.random() * 0.2;
-    }
-  }
-
-  if (fizzing) {
-    const ease = dissolveProgress * dissolveProgress * (3 - 2 * dissolveProgress);
-    cup.pillRoot.scale.setScalar(1.55 * (1 - ease * 0.91));
-    cup.pillMaterial.color.copy(cup.pillColor).lerp(DISSOLVED_TINT, ease * 0.9);
-    cup.pillMaterial.emissive.copy(cup.pillColor).multiplyScalar(0.045 * (1 - ease));
-    cup.pillMaterial.roughness = THREE.MathUtils.lerp(cup.form.finish.roughness, 0.94, ease);
-    cup.pillMaterial.metalness = cup.form.finish.metalness * (1 - ease);
-    cup.pillMaterial.clearcoat = cup.form.finish.clearcoat * (1 - ease);
-    cup.pillMaterial.sheen = cup.form.finish.sheen * (1 - ease);
-    cup.bubbleClock -= dt;
-    if (cup.bubbleClock <= 0) {
-      const bubble = cup.bubbles.find((item) => !item.active);
-      if (bubble) {
-        bubble.active = true;
-        bubble.age = 0;
-        bubble.life = 0.9 + Math.random() * 1.1;
-        bubble.x = cup.pillRoot.position.x + (Math.random() - 0.5) * 0.18;
-        bubble.y = cup.pillRoot.position.y + (Math.random() - 0.5) * 0.09;
-        bubble.z = cup.pillRoot.position.z + (Math.random() - 0.5) * 0.18;
-        bubble.vx = (Math.random() - 0.5) * 0.12;
-        bubble.vz = (Math.random() - 0.5) * 0.12;
-        bubble.mesh.scale.setScalar(0.46 + Math.random() * 0.94);
-        bubble.mesh.visible = true;
+    const dissolve = THREE.MathUtils.clamp((time - DISSOLVE_START) / DISSOLVE_DURATION, 0, 1);
+    const rebuild = time < REVEAL_DURATION ? 1 - THREE.MathUtils.smoothstep(time, 0, REVEAL_DURATION) : 0;
+    const front = time < REVEAL_DURATION ? form.span * (1 - rebuild) : dissolve * form.span;
+    if (time >= DISSOLVE_START && time < DISSOLVE_START + DISSOLVE_DURATION) {
+      splashClock -= dt;
+      if (splashClock <= 0) {
+        let emitted = 0;
+        for (const drop of splashDrops) {
+          if (drop.active) continue;
+          drop.active = true;
+          drop.age = 0;
+          drop.life = 0.72 + Math.random() * 0.65;
+          const angle = Math.random() * Math.PI * 2;
+          const radius = Math.random() * 0.15;
+          drop.mesh.position.set(Math.cos(angle) * radius, impactY + (Math.random() - 0.5) * 0.04, Math.sin(angle) * radius);
+          drop.velocity.set(Math.cos(angle) * (0.35 + Math.random() * 0.68), 0.38 + Math.random() * 0.76, Math.sin(angle) * (0.35 + Math.random() * 0.68));
+          drop.mesh.scale.setScalar(0.58 + Math.random() * 0.9);
+          drop.mesh.visible = true;
+          emitted++;
+          if (emitted >= 5) break;
+        }
+        splashClock = 0.11 + Math.random() * 0.08;
+        audio.splash();
       }
-      cup.bubbleClock = 0.07 + Math.random() * 0.1;
-      if (Math.random() < 0.26) sound.bubble();
     }
-    cup.dyeClock -= dt;
-    if (cup.dyeClock <= 0) {
-      cup.dye.emit(cup.pillRoot.position, cup.form.color, 2 + Math.floor(Math.random() * 3));
-      cup.dyeClock = 0.045;
-    }
-  }
-
-  sound.pour(pouring);
-  sound.fizz(fizzing);
-  cup.surfaceMaterial.uniforms.uTime.value = time;
-  cup.surfaceMaterial.uniforms.uImpact.value *= Math.exp(-dt * 1.1);
-  if (cup.ripple.visible) {
-    const age = (cup.ripple.userData.age || 0) + dt;
-    cup.ripple.userData.age = age;
-    const p = Math.min(age / 1.2, 1);
-    cup.ripple.scale.setScalar(0.35 + p * 4.6);
-    cup.ripple.material.opacity = 0.66 * (1 - p);
-    if (p >= 1) cup.ripple.visible = false;
-  }
-  cup.bubbles.forEach((bubble) => {
-    if (!bubble.active) return;
-    bubble.age += dt;
-    bubble.y += dt * (0.42 + (1 - bubble.age / bubble.life) * 0.28);
-    bubble.x += (bubble.vx + Math.sin(time * 3 + bubble.age * 8) * 0.035) * dt;
-    bubble.z += (bubble.vz + Math.cos(time * 2.4 + bubble.age * 7) * 0.032) * dt;
-    bubble.mesh.position.set(bubble.x, bubble.y, bubble.z);
-    bubble.mesh.material.opacity = 0.58 * Math.min(1, (bubble.life - bubble.age) * 3);
-    if (bubble.age >= bubble.life || bubble.y >= cup.waterY - 0.01) {
-      bubble.active = false;
-      bubble.mesh.visible = false;
-    }
-  });
-  cup.droplets.forEach((drop) => {
-    if (!drop.active) return;
-    drop.age += dt;
-    drop.x += drop.vx * dt;
-    drop.y += drop.vy * dt;
-    drop.z += drop.vz * dt;
-    drop.vy -= 1.9 * dt;
-    drop.mesh.position.set(drop.x, drop.y, drop.z);
-    const fade = Math.max(0, 1 - drop.age / drop.life);
-    drop.mesh.scale.setScalar(Math.max(0.06, fade));
-    drop.mesh.material.opacity = fade * 0.7;
-    if (drop.age >= drop.life) { drop.active = false; drop.mesh.visible = false; }
-  });
-  cup.dye.update(dt, cup.waterY);
-  return { pouring, strength: pouring ? Math.min(1, (time - POUR_START) * 3, (POUR_END - time) * 2.5) : 0 };
-}
-
-function makePourRig(scene) {
-  const vessel = new THREE.Group();
-  vessel.position.set(1.02, 1.48, 0.05);
-  vessel.rotation.set(0.08, 0, -0.48);
-  vessel.scale.setScalar(0.74);
-  const vesselProfile = [
-    new THREE.Vector2(0.075, -0.62), new THREE.Vector2(0.09, -0.53),
-    new THREE.Vector2(0.12, -0.43), new THREE.Vector2(0.2, -0.34),
-    new THREE.Vector2(0.3, -0.2), new THREE.Vector2(0.31, 0.25),
-    new THREE.Vector2(0.28, 0.39), new THREE.Vector2(0, 0.39)
-  ];
-  const vesselGlass = new THREE.Mesh(
-    new THREE.LatheGeometry(vesselProfile, 80),
-    new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.025, transmission: 1, thickness: 0.05, ior: 1.2, clearcoat: 1, clearcoatRoughness: 0.015, envMapIntensity: 1.4, side: THREE.DoubleSide })
-  );
-  vessel.add(vesselGlass);
-  const lip = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.014, 10, 48), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.02, transmission: 1, thickness: 0.07, ior: 1.2, clearcoat: 1 }));
-  lip.rotation.x = Math.PI / 2;
-  lip.position.y = -0.61;
-  vessel.add(lip);
-  const reservoir = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.245, 0.265, 0.36, 56, 1, false),
-    new THREE.MeshPhysicalMaterial({ color: 0xb5e9ed, roughness: 0.09, transmission: 0.55, thickness: 0.1, ior: 1.12, clearcoat: 0.35, transparent: true, opacity: 0.55, depthWrite: false })
-  );
-  reservoir.position.y = -0.015;
-  vessel.add(reservoir);
-  const spout = new THREE.Object3D();
-  spout.position.set(0, -0.63, 0);
-  vessel.add(spout);
-  scene.add(vessel);
-
-  const outerStream = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.067, 0.048, 1, 24, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0x80dce4, transparent: true, opacity: 0.37, side: THREE.DoubleSide, depthWrite: false })
-  );
-  const innerStream = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.023, 0.03, 1, 18, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xf1ffff, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })
-  );
-  outerStream.renderOrder = 6;
-  innerStream.renderOrder = 7;
-  scene.add(outerStream, innerStream);
-  const dropGeometry = new THREE.SphereGeometry(0.03, 12, 8);
-  const dropMaterial = new THREE.MeshBasicMaterial({ color: 0xeaffff, transparent: true, opacity: 0.85, depthWrite: false });
-  const streamDrops = Array.from({ length: 7 }, () => {
-    const drop = new THREE.Mesh(dropGeometry, dropMaterial);
-    drop.visible = false;
-    drop.renderOrder = 8;
-    scene.add(drop);
-    return drop;
-  });
-  const axis = new THREE.Vector3(0, 1, 0);
-  const start = new THREE.Vector3();
-  const end = new THREE.Vector3();
-  const direction = new THREE.Vector3();
-  const midpoint = new THREE.Vector3();
-  return {
-    update(cup, time, strength) {
-      vessel.updateMatrixWorld(true);
-      if (strength <= 0.015) {
-        outerStream.visible = false;
-        innerStream.visible = false;
-        streamDrops.forEach((drop) => { drop.visible = false; });
-        reservoir.scale.y = 1;
-        return;
-      }
-      spout.getWorldPosition(start);
-      cup.root.updateMatrixWorld(true);
-      cup.pillRoot.getWorldPosition(end);
-      end.y += 0.11;
-      end.x += Math.sin(time * 12.5) * 0.014;
-      end.z += Math.cos(time * 10.2) * 0.014;
-      direction.subVectors(end, start);
-      const length = direction.length();
-      direction.normalize();
-      midpoint.addVectors(start, end).multiplyScalar(0.5);
-      [outerStream, innerStream].forEach((mesh) => {
-        mesh.visible = true;
-        mesh.position.copy(midpoint);
-        mesh.quaternion.setFromUnitVectors(axis, direction);
-        mesh.scale.set(1, length, 1);
-      });
-      const progress = Math.min(1, Math.max(0, (time - POUR_START) / (POUR_END - POUR_START)));
-      reservoir.scale.y = 1 - progress * 0.58;
-      reservoir.position.y = -0.015 - progress * 0.09;
-      streamDrops.forEach((drop, index) => {
-        const travel = (time * 1.12 + index / streamDrops.length) % 1;
-        drop.position.lerpVectors(start, end, travel);
-        drop.position.x += Math.sin(time * 9 + index) * 0.022;
-        drop.position.z += Math.cos(time * 8 + index) * 0.018;
-        drop.scale.setScalar(0.52 + Math.sin(time * 7 + index) * 0.2);
-        drop.visible = true;
-      });
-    }
+    splashDrops.forEach((drop) => {
+      if (!drop.active) return;
+      drop.age += dt;
+      drop.velocity.y -= 1.55 * dt;
+      drop.mesh.position.addScaledVector(drop.velocity, dt);
+      const fade = Math.max(0, 1 - drop.age / drop.life);
+      drop.mesh.scale.setScalar(Math.max(0.02, fade));
+      drop.mesh.material.opacity = fade * 0.92;
+      if (drop.age >= drop.life) { drop.active = false; drop.mesh.visible = false; }
+    });
+    pool.waterMaterial.uniforms.uTime.value = time;
+    pool.waterMaterial.uniforms.uDye.value.setHex(form.color);
+    pool.waterMaterial.uniforms.uAmount.value = dissolve;
+    pool.rings.forEach((ring, index) => {
+      const p = (time * 0.43 + ring.userData.phase) % 1;
+      ring.scale.setScalar(0.35 + p * 4.5);
+      ring.material.opacity = (1 - p) * 0.27;
+    });
+    return { dissolve, front, impactY };
   };
+  return { update };
+}
+
+function createFragmentField(scene, form) {
+  const count = form.samples.length;
+  const geometry = new THREE.TetrahedronGeometry(0.022, 0);
+  const material = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.34, metalness: 0.06, clearcoat: 0.4, vertexColors: false });
+  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false;
+  mesh.count = count;
+  scene.add(mesh);
+  const items = Array.from({ length: count }, () => ({ active: false, age: 0, life: 1.55, position: new THREE.Vector3(), velocity: new THREE.Vector3(), rotation: new THREE.Quaternion(), axis: new THREE.Vector3(), size: 0.5 }));
+  const matrix = new THREE.Matrix4();
+  const scale = new THREE.Vector3();
+  const color = new THREE.Color();
+  for (let i = 0; i < count; i++) mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(0, -40, 0), new THREE.Quaternion(), new THREE.Vector3(0, 0, 0)));
+  const seedParticles = (model, cursor, front) => {
+    model.updateMatrixWorld(true);
+    while (cursor < form.samples.length && form.samples[cursor].field <= front) {
+      const sample = form.samples[cursor];
+      sample.spawned = true;
+      const item = items[cursor];
+      item.active = true;
+      item.age = 0;
+      item.life = 1.25 + Math.random() * 0.72;
+      item.position.copy(sample.point).applyMatrix4(model.matrixWorld);
+      const radial = new THREE.Vector3(item.position.x, 0, item.position.z).normalize();
+      item.velocity.set(radial.x * (0.12 + Math.random() * 0.28), -0.22 - Math.random() * 0.45, radial.z * (0.12 + Math.random() * 0.28));
+      item.velocity.x += (Math.random() - 0.5) * 0.3;
+      item.velocity.z += (Math.random() - 0.5) * 0.3;
+      item.axis.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+      item.size = 0.48 + Math.random() * 1.2;
+      color.set(form.color).lerp(new THREE.Color(0xcafaff), 0.2 + Math.random() * 0.4);
+      mesh.setColorAt(cursor, color);
+      cursor++;
+    }
+    return cursor;
+  };
+  const update = (model, cursor, front, dt) => {
+    for (let i = 0; i < count; i++) {
+      const item = items[i];
+      if (!item.active) continue;
+      item.age += dt;
+      item.velocity.y -= 0.72 * dt;
+      item.position.addScaledVector(item.velocity, dt);
+      item.rotation.setFromAxisAngle(item.axis, item.age * (2.2 + item.size));
+      const fade = Math.max(0, 1 - item.age / item.life);
+      const s = item.size * (0.25 + fade * 0.75);
+      scale.set(0.7 * s, 1.6 * s, 0.48 * s);
+      matrix.compose(item.position, item.rotation, scale);
+      mesh.setMatrixAt(i, matrix);
+      if (item.age >= item.life || item.position.y < -1.02) {
+        item.active = false;
+        matrix.compose(new THREE.Vector3(0, -40, 0), new THREE.Quaternion(), new THREE.Vector3(0, 0, 0));
+        mesh.setMatrixAt(i, matrix);
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    return seedParticles(model, cursor, front);
+  };
+  const reset = () => {
+    for (let i = 0; i < count; i++) {
+      items[i].active = false;
+      form.samples[i].spawned = false;
+      mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(0, -40, 0), new THREE.Quaternion(), new THREE.Vector3(0, 0, 0)));
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    return 0;
+  };
+  return { update, reset, mesh };
 }
 
 async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.65));
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.7));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
-  const bg = new THREE.Color('#c9d3d2');
+  const bg = new THREE.Color('#082027');
   scene.background = bg;
-  scene.fog = new THREE.Fog(bg, 10, 26);
-  const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 60);
-  const focus = new THREE.Vector3(0.1, -0.02, 0);
-  let distance = 5.75;
-  let orbit = 0.48;
-  let elevation = 0.43;
+  scene.fog = new THREE.Fog(bg, 14, 34);
+  createBackdrop(scene);
+
+  const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.1, 70);
+  const focus = new THREE.Vector3(0, 0.04, 0);
+  let distance = 5.15;
+  let orbit = 0.13;
+  let elevation = 0.2;
+  const look = () => {
+    const horizontal = Math.cos(elevation) * distance;
+    camera.position.set(focus.x + Math.sin(orbit) * horizontal, focus.y + Math.sin(elevation) * distance, focus.z + Math.cos(orbit) * horizontal);
+    camera.lookAt(focus);
+  };
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const room = new RoomEnvironment();
@@ -719,72 +602,61 @@ async function start() {
     if (object.material && !Array.isArray(object.material)) object.material.dispose();
   });
   pmrem.dispose();
-  scene.add(new THREE.HemisphereLight(0xf3fbf6, 0x5a6d70, 1.65));
-  const key = new THREE.DirectionalLight(0xfff5df, 3.4);
-  key.position.set(-4, 8, 5);
+  scene.add(new THREE.HemisphereLight(0xe3fbff, 0x263b36, 1.35));
+  const key = new THREE.DirectionalLight(0xe0f8ff, 3.4);
+  key.position.set(-3.5, 7, 4.6);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
-  key.shadow.camera.left = -4.5;
-  key.shadow.camera.right = 4.5;
-  key.shadow.camera.top = 5;
-  key.shadow.camera.bottom = -4;
-  key.shadow.bias = -0.0002;
-  key.shadow.normalBias = 0.025;
+  key.shadow.camera.left = -3.8;
+  key.shadow.camera.right = 3.8;
+  key.shadow.camera.top = 4.8;
+  key.shadow.camera.bottom = -3.5;
+  key.shadow.bias = -0.00015;
+  key.shadow.normalBias = 0.03;
   scene.add(key);
-  const edgeLight = new THREE.DirectionalLight(0xc2f5f8, 2.3);
-  edgeLight.position.set(4.5, 3.4, -5);
-  scene.add(edgeLight);
-  const warmFill = new THREE.PointLight(0xffd7a9, 2.1, 8, 2);
-  warmFill.position.set(1.5, 2.6, 3.2);
+  const rim = new THREE.DirectionalLight(0x78e1e8, 3.8);
+  rim.position.set(4, 3.4, -4.5);
+  scene.add(rim);
+  const warmFill = new THREE.PointLight(0xe7b990, 1.6, 7, 2);
+  warmFill.position.set(-2.8, 1.1, 3.8);
   scene.add(warmFill);
-  const table = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: 0xc9d3d2, roughness: 0.9, metalness: 0.02 }));
-  table.rotation.x = -Math.PI / 2;
-  table.position.y = -1.15;
-  table.receiveShadow = true;
-  scene.add(table);
+  const pool = createGround(scene);
 
-  medicineGeometries = await loadMedicineGeometries();
-  const cups = [buildCup(0, 0), buildCup(1, 1)];
-  cups[0].root.position.x = BASE_X;
-  cups[1].root.position.x = BASE_X + 4.4;
-  scene.add(cups[0].root, cups[1].root);
-  const pourRig = makePourRig(scene);
-
+  const forms = await Promise.all(FORM_DEFS.map(loadForm));
+  const fragments = forms.map((form) => createFragmentField(scene, form));
+  const activeObject = new THREE.Group();
+  activeObject.position.set(0, OBJECT_Y, 0);
+  scene.add(activeObject);
+  forms.forEach((form) => {
+    form.model.position.y = 0;
+    activeObject.add(form.model);
+  });
+  const waterfall = createWaterfall(scene);
   const audio = new DissolveAudio();
   const soundButton = document.querySelector('#sound-toggle');
   const soundLabel = document.querySelector('#sound-label');
-  const soundToggle = async () => {
+  soundButton.addEventListener('click', async () => {
     const enabled = await audio.toggle();
     soundButton.setAttribute('aria-pressed', String(enabled));
     soundButton.setAttribute('aria-label', enabled ? 'Turn sound off' : 'Turn sound on');
     soundLabel.textContent = enabled ? 'SOUND ON' : 'SOUND OFF';
-  };
-  soundButton.addEventListener('click', soundToggle);
+  });
 
   const batchNumber = document.querySelector('#batch-number');
-  const medicineLabel = document.querySelector('#medicine-label');
+  const formLabel = document.querySelector('#medicine-label');
   const materialLabel = document.querySelector('#material-label');
-  const glassLabel = document.querySelector('#glass-label');
-  let currentLap = 0;
-  const assignLap = (lap) => {
-    const activeIndex = lap % 2;
-    const spareIndex = 1 - activeIndex;
-    const active = cups[activeIndex];
-    const spare = cups[spareIndex];
-    if (lap > 0) resetCup(active, lap % forms.length, lap % glassKinds.length);
-    resetCup(spare, (lap + 1) % forms.length, (lap + 1) % glassKinds.length);
-    active.root.position.set(BASE_X, 0, 0);
-    spare.root.position.set(BASE_X + 4.4, 0, 0);
-    active.root.userData.splashed = false;
-    active.root.userData.pourStarted = false;
-    spare.root.userData.splashed = false;
-    spare.root.userData.pourStarted = false;
-    batchNumber.textContent = String(lap + 1).padStart(2, '0');
-    medicineLabel.textContent = active.form.name;
-    materialLabel.textContent = active.form.material;
-    glassLabel.textContent = active.kind.name;
+  let activeIndex = -1;
+  let fragmentCursor = 0;
+  const selectForm = (index) => {
+    if (activeIndex === index) return;
+    activeIndex = index;
+    forms.forEach((form, i) => { form.model.visible = i === index; });
+    fragmentCursor = fragments[index].reset();
+    batchNumber.textContent = `${String(index + 1).padStart(2, '0')} / ${String(forms.length).padStart(2, '0')}`;
+    formLabel.textContent = forms[index].name;
+    materialLabel.textContent = forms[index].material;
   };
-  assignLap(0);
+  selectForm(0);
 
   let pointer = null;
   canvas.addEventListener('pointerdown', (event) => {
@@ -794,8 +666,8 @@ async function start() {
   });
   canvas.addEventListener('pointermove', (event) => {
     if (!pointer || pointer.id !== event.pointerId) return;
-    orbit -= (event.clientX - pointer.x) * 0.006;
-    elevation = THREE.MathUtils.clamp(elevation + (event.clientY - pointer.y) * 0.0045, 0.12, 0.86);
+    orbit -= (event.clientX - pointer.x) * 0.005;
+    elevation = THREE.MathUtils.clamp(elevation + (event.clientY - pointer.y) * 0.004, 0.02, 0.62);
     pointer.x = event.clientX;
     pointer.y = event.clientY;
   });
@@ -804,64 +676,92 @@ async function start() {
   canvas.addEventListener('pointercancel', stopDrag);
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
-    distance = THREE.MathUtils.clamp(distance + event.deltaY * 0.006, 4.1, 9.2);
+    distance = THREE.MathUtils.clamp(distance + event.deltaY * 0.005, 3.7, 8.4);
   }, { passive: false });
-  canvas.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowLeft') orbit -= 0.12;
-    if (event.key === 'ArrowRight') orbit += 0.12;
-    if (event.key === 'ArrowUp') elevation = Math.max(0.12, elevation - 0.06);
-    if (event.key === 'ArrowDown') elevation = Math.min(0.86, elevation + 0.06);
-    if (event.key === '+' || event.key === '=') distance = Math.max(4.1, distance - 0.45);
-    if (event.key === '-') distance = Math.min(9.2, distance + 0.45);
-  });
   canvas.style.cursor = 'grab';
 
   const resize = () => {
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
-    camera.fov = innerWidth < 700 ? 39 : 35;
+    camera.fov = innerWidth < 700 ? 39 : 34;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.3 : 1.65));
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.25 : 1.7));
+    look();
   };
   addEventListener('resize', resize);
   resize();
   const clock = new THREE.Clock();
-  let elapsed = 0;
-  let lastTime = 0;
+  let previousTime = 0;
+  let lastBubble = 0;
+  let currentLap = -1;
+  const bubbleGeometry = new THREE.SphereGeometry(0.025, 12, 10);
+  const bubbles = Array.from({ length: 44 }, () => {
+    const bubble = new THREE.Mesh(bubbleGeometry, new THREE.MeshPhysicalMaterial({ color: 0xc9ffff, roughness: 0.035, transmission: 0.56, thickness: 0.07, ior: 1.04, clearcoat: 1, transparent: true, opacity: 0.7, depthWrite: false }));
+    bubble.visible = false;
+    scene.add(bubble);
+    return { mesh: bubble, active: false, age: 0, life: 1.3, velocity: new THREE.Vector3() };
+  });
+  let bubbleCursor = 0;
   const animate = () => {
-    const time = clock.getElapsedTime();
-    const dt = Math.min(time - lastTime, 0.05);
-    lastTime = time;
-    elapsed = time;
-    const lap = Math.floor(elapsed / LAP_DURATION);
-    const phase = elapsed % LAP_DURATION;
+    const absolute = clock.getElapsedTime();
+    const dt = Math.min(absolute - previousTime, 0.04);
+    previousTime = absolute;
+    const lap = Math.floor(absolute / CYCLE_DURATION);
+    const phase = absolute % CYCLE_DURATION;
+    const index = lap % forms.length;
     if (lap !== currentLap) {
       currentLap = lap;
-      assignLap(lap);
-      cups.forEach((cup) => { cup.root.userData.splashed = false; });
+      selectForm(index);
+      lastBubble = phase;
     }
-    const active = cups[lap % 2];
-    const incoming = cups[1 - (lap % 2)];
-    if (phase < SWAP_START) {
-      active.root.position.x = BASE_X;
-      incoming.root.position.x = BASE_X + 4.4;
-      const activity = updateCup(active, phase, dt, audio);
-      pourRig.update(active, phase, activity.strength);
-    } else {
-      const u = THREE.MathUtils.clamp((phase - SWAP_START) / (LAP_DURATION - SWAP_START), 0, 1);
-      const ease = u * u * (3 - 2 * u);
-      active.root.position.x = BASE_X - 4.4 * ease;
-      incoming.root.position.x = BASE_X + 4.4 * (1 - ease);
-      incoming.root.position.y = Math.sin(ease * Math.PI) * 0.055;
-      const activity = updateCup(active, phase, dt, audio);
-      pourRig.update(active, phase, activity.strength);
-    }
+    const form = forms[index];
+    const fragmentSystem = fragments[index];
+    const rebuild = THREE.MathUtils.clamp(phase / REVEAL_DURATION, 0, 1);
+    const dissolve = THREE.MathUtils.clamp((phase - DISSOLVE_START) / DISSOLVE_DURATION, 0, 1);
+    const front = phase < REVEAL_DURATION ? form.span * (1 - THREE.MathUtils.smoothstep(rebuild, 0, 1)) : dissolve * form.span;
+    form.uniforms.front.value = front;
+    form.uniforms.top.value = OBJECT_Y + form.top;
+    activeObject.rotation.y = phase * 0.16;
+    activeObject.rotation.x = Math.sin(absolute * 0.31) * 0.018;
+    activeObject.rotation.z = Math.sin(absolute * 0.24 + index) * 0.012;
+    activeObject.updateMatrixWorld(true);
 
-    const orbitSway = pointer ? 0 : Math.sin(time * 0.16) * 0.012;
-    const theta = orbit + orbitSway;
-    const horizontal = Math.cos(elevation) * distance;
-    camera.position.set(focus.x + Math.sin(theta) * horizontal, focus.y + Math.sin(elevation) * distance, focus.z + Math.cos(theta) * horizontal);
-    camera.lookAt(focus);
+    const activity = waterfall.update(form, phase, dt, audio, pool);
+    if (phase >= DISSOLVE_START && phase < DISSOLVE_START + DISSOLVE_DURATION) {
+      fragmentCursor = fragmentSystem.update(activeObject, fragmentCursor, activity.front, dt);
+      if (phase - lastBubble > 0.075) {
+        lastBubble = phase;
+        const bubble = bubbles[bubbleCursor++ % bubbles.length];
+        bubble.active = true;
+        bubble.age = 0;
+        bubble.life = 0.8 + Math.random() * 0.9;
+        bubble.mesh.position.set((Math.random() - 0.5) * 0.62, OBJECT_Y + form.top - Math.random() * form.height, (Math.random() - 0.5) * 0.52);
+        bubble.velocity.set((Math.random() - 0.5) * 0.12, 0.22 + Math.random() * 0.28, (Math.random() - 0.5) * 0.12);
+        bubble.mesh.visible = true;
+        if (Math.random() < 0.22) audio.bubble();
+      }
+      audio.fizz(true);
+    } else {
+      audio.fizz(false);
+    }
+    bubbles.forEach((bubble) => {
+      if (!bubble.active) return;
+      bubble.age += dt;
+      bubble.velocity.y += 0.12 * dt;
+      bubble.mesh.position.addScaledVector(bubble.velocity, dt);
+      const fade = Math.max(0, 1 - bubble.age / bubble.life);
+      bubble.mesh.material.opacity = 0.68 * fade;
+      bubble.mesh.scale.setScalar(0.45 + fade * 0.6);
+      if (bubble.age >= bubble.life || bubble.mesh.position.y > 1.5) { bubble.active = false; bubble.mesh.visible = false; }
+    });
+
+    const orbitSway = pointer ? 0 : Math.sin(absolute * 0.14) * 0.012;
+    if (!reducedMotion) {
+      orbit += orbitSway * dt;
+      look();
+    } else {
+      look();
+    }
     renderer.render(scene, camera);
     requestAnimationFrame(animate);
   };
@@ -878,7 +778,7 @@ async function start() {
 
 try {
   await start();
-} catch (cause) {
-  console.error(cause);
+} catch (error) {
+  console.error(error);
   sceneError.hidden = false;
 }
