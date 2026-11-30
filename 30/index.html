@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#c9d3d2">
+  <meta name="description" content="A small study of effervescence: medicine, clear water, and the moment a solid lets go.">
+  <title>30 — Dissolve</title>
+  <link rel="stylesheet" href="styles.css?v=dissolve-01">
+  <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+  </script>
+</head>
+<body>
+  <canvas id="scene" tabindex="0" aria-label="An animated 3D glass of water. A dissolvable tablet drops into the water, fizzes away, and is replaced by a fresh glass and a new tablet."></canvas>
+  <header class="topline ui">
+    <a class="brand" href="../index.html">CODEVEMBER ’26</a>
+    <span class="day">DAY 30 <i></i> 30</span>
+    <nav aria-label="Prompt navigation"><a href="../29/index.html">← PREV</a><a href="../index.html">INDEX</a></nav>
+  </header>
+  <p class="specimen ui"><span class="specimen-mark"></span><span id="glass-label">CLEAR TUMBLER</span><i>·</i><span>FRESH WATER</span></p>
+  <main class="title-block ui">
+    <p class="eyebrow"><span class="eyebrow-rule"></span> NO. 30 <span>— EFFERVESCENCE STUDY</span></p>
+    <h1>Dissolve<span>.</span></h1>
+    <p class="caption">A small solid meets a vast blue.<br>Watch it let go, one bubble at a time.</p>
+  </main>
+  <aside class="cycle-note ui" aria-live="polite">
+    <div class="batch"><span class="batch-number" id="batch-number">01</span><div><strong id="medicine-label">ROUND TABLET</strong><small>FRESH GLASS, EVERY TIME</small></div></div>
+    <button id="sound-toggle" class="sound-toggle" type="button" aria-label="Turn sound on" aria-pressed="false"><span class="sound-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="sound-label">SOUND OFF</span></button>
+  </aside>
+  <p class="gesture ui"><span>DRAG</span> TO ORBIT <i>·</i> SCROLL TO ZOOM</p>
+  <p id="scene-error" role="status" hidden>The Dissolve scene could not start. Open this page from a local web server with an internet connection for the Three.js module.</p>
+  <script type="module" src="app.js?v=dissolve-01"></script>
+</body>
+</html>
