@@ -4,19 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#eee9df">
-  <meta name="description" content="A clear water droplet falls onto a succession of reflective 3D forms, dissolving each surface in a warm cream studio.">
+  <meta name="description" content="A glassy water droplet splashes onto twelve reflective OBJ and sculptural forms, dissolving each surface in a quiet studio.">
   <title>30 — Dissolve</title>
-  <link rel="stylesheet" href="styles.css?v=cream-drop-02">
+  <link rel="stylesheet" href="styles.css?v=wall-shadow-dark-01">
   <script type="importmap">
     {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
   </script>
 </head>
 <body>
-  <canvas id="scene" tabindex="0" aria-label="A clear water droplet falls onto skull, donut, astronaut, hand, meteor, duck, capsule, heart tablet and flower tablet forms in a cream studio, splashing and dissolving their surfaces into tiny particles."></canvas>
+  <canvas id="scene" tabindex="0" aria-label="A realistic water drop splashes onto skull, donut, astronaut, hand, meteor, duck, Woody, teapot, Suzanne, capsule, heart tablet and flower tablet forms, then dissolves each one against a softly lit wall."></canvas>
   <header class="topline ui">
     <a class="brand" href="../index.html">CODEVEMBER <span>’26</span></a>
     <span class="day">DAY 30 <i></i> DISSOLVE</span>
-    <a class="all-experiments" href="../index.html">ALL EXPERIMENTS <span>↗</span></a>
+    <div class="top-actions">
+      <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to dark mode" aria-pressed="false"><span class="theme-mark" aria-hidden="true"></span><span id="theme-label">DARK MODE</span></button>
+      <a class="all-experiments" href="../index.html">ALL EXPERIMENTS <span>↗</span></a>
+    </div>
   </header>
   <main class="identity ui">
     <p class="eyebrow">NO. 30 <span>— A WATER STUDY</span></p>
@@ -24,7 +27,7 @@
     <p class="caption">A single drop finds the surface.<br>Form gives way, grain by grain.</p>
   </main>
   <aside class="specimen ui" aria-live="polite">
-    <span class="form-number" id="form-number">01 / 09</span>
+    <span class="form-number" id="form-number">01 / 12</span>
     <div class="form-copy"><strong id="form-name">SKULL</strong><small id="form-material">OPAL · CHROME</small></div>
     <p id="moment-label">FORMING IN THE AIR</p>
   </aside>
@@ -34,6 +37,6 @@
   </button>
   <p class="gesture ui"><span>DRAG</span> TO ORBIT <i>·</i> SCROLL TO ZOOM</p>
   <p id="scene-error" role="status" hidden>The Dissolve scene could not start. Open this page from a local web server with an internet connection for the Three.js module.</p>
-  <script type="module" src="app.js?v=cream-drop-02"></script>
+  <script type="module" src="app.js?v=wall-shadow-dark-01"></script>
 </body>
 </html>
