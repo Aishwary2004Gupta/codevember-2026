@@ -3,33 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#082027">
-  <meta name="description" content="A vertical fall of clear water wears away a skull, a glazed donut, and other solid forms in a slow looping study of dissolution.">
+  <meta name="theme-color" content="#17243a">
+  <meta name="description" content="A single falling drop begins a slow, surface-level dissolution of reflective 3D forms in a cool-toned studio.">
   <title>30 — Dissolve</title>
-  <link rel="stylesheet" href="styles.css?v=erosion-02">
+  <link rel="stylesheet" href="styles.css?v=drop-study-01">
   <script type="importmap">
     {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
   </script>
 </head>
 <body>
-  <canvas id="scene" tabindex="0" aria-label="A large skull, donut, astronaut, hand, and other models take turns dissolving beneath a straight waterfall. Erosion advances across each solid's surface and sheds small fragments into a rippling pool."></canvas>
+  <canvas id="scene" tabindex="0" aria-label="Reflective forms appear one at a time in a blue-grey studio. A clear drop of water falls onto each one, splashes, and dissolves its surface into tiny particles."></canvas>
   <header class="topline ui">
-    <a class="brand" href="../index.html">CODEVEMBER ’26</a>
-    <span class="day">DAY 30 <i></i> 30</span>
-    <nav aria-label="Prompt navigation"><a href="../18/index.html">← PREV LIVE</a><a href="../index.html">INDEX</a></nav>
+    <a class="brand" href="../index.html">CODEVEMBER <span>’26</span></a>
+    <span class="day">DAY 30 <i></i> DISSOLVE</span>
+    <a class="all-experiments" href="../index.html">ALL EXPERIMENTS <span>↗</span></a>
   </header>
-  <p class="specimen ui"><span class="specimen-mark"></span><span>WATER · CONTINUOUS FALL</span><i>·</i><span>NO VESSEL</span></p>
-  <main class="title-block ui">
-    <p class="eyebrow"><span class="eyebrow-rule"></span> NO. 30 <span>— EROSION STUDY</span></p>
+  <main class="identity ui">
+    <p class="eyebrow">NO. 30 <span>— A WATER STUDY</span></p>
     <h1>Dissolve<span>.</span></h1>
-    <p class="caption">Water finds the seam.<br>Form gives way, grain by grain.</p>
+    <p class="caption">A single drop finds the surface.<br>Form gives way, grain by grain.</p>
   </main>
-  <aside class="cycle-note ui" aria-live="polite">
-    <div class="batch"><span class="batch-number" id="batch-number">01 / 06</span><div><strong id="medicine-label">SKULL</strong><small id="material-label">CHALK · CALCITE</small></div></div>
-    <button id="sound-toggle" class="sound-toggle" type="button" aria-label="Turn sound on" aria-pressed="false"><span class="sound-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="sound-label">SOUND OFF</span></button>
+  <aside class="specimen ui" aria-live="polite">
+    <span class="form-number" id="form-number">01 / 06</span>
+    <div class="form-copy"><strong id="form-name">SKULL</strong><small id="form-material">OPAL · CHROME</small></div>
+    <p id="moment-label">FORMING IN THE AIR</p>
   </aside>
+  <button id="sound-toggle" class="sound-toggle ui" type="button" aria-label="Turn sound on" aria-pressed="false">
+    <span class="sound-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <span id="sound-label">SOUND OFF</span>
+  </button>
   <p class="gesture ui"><span>DRAG</span> TO ORBIT <i>·</i> SCROLL TO ZOOM</p>
   <p id="scene-error" role="status" hidden>The Dissolve scene could not start. Open this page from a local web server with an internet connection for the Three.js module.</p>
-  <script type="module" src="app.js?v=erosion-02"></script>
+  <script type="module" src="app.js?v=drop-study-01"></script>
 </body>
 </html>
