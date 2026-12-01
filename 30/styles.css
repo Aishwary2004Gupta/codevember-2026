@@ -28,7 +28,7 @@ body[data-theme="dark"] {
 .topline {
   top: 0; left: 0; right: 0; height: 58px; padding: 0 4.3vw;
   display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center;
-  border-bottom: 1px solid var(--line); color: var(--ink);
+  color: var(--ink);
   font: 500 10px/1 'DM Mono', monospace; letter-spacing: .13em; text-transform: uppercase;
 }
 .topline a { color: inherit; text-decoration: none; pointer-events: auto; transition: color 180ms ease; }
