@@ -32,8 +32,10 @@ class DissolveAudio {
     this.master = null;
     this.enabled = false;
     this.waterGain = null;
+    this.fizzGain = null;
     this.noise = null;
     this.waterActive = false;
+    this.fizzActive = false;
   }
   async initialize() {
     if (this.context) return;
@@ -47,6 +49,7 @@ class DissolveAudio {
     const samples = this.noise.getChannelData(0);
     for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * 0.45;
     this.waterGain = this.makeNoiseLoop('lowpass', 1500, 0.0001);
+    this.fizzGain = this.makeNoiseLoop('highpass', 1750, 0.0001);
   }
   makeNoiseLoop(filterType, frequency, initialGain) {
     const source = this.context.createBufferSource();
@@ -68,7 +71,13 @@ class DissolveAudio {
     await this.context.resume();
     this.master.gain.setTargetAtTime(this.enabled ? 0.42 : 0, this.context.currentTime, 0.08);
     this.waterGain.gain.setTargetAtTime(this.enabled && this.waterActive ? 0.035 : 0.0001, this.context.currentTime, 0.14);
+    this.fizzGain.gain.setTargetAtTime(this.enabled && this.fizzActive ? 0.095 : 0.0001, this.context.currentTime, 0.06);
     return this.enabled;
+  }
+  fizz(active) {
+    this.fizzActive = active;
+    if (!this.enabled || !this.context) return;
+    this.fizzGain.gain.setTargetAtTime(active ? 0.095 : 0.0001, this.context.currentTime, active ? 0.08 : 0.025);
   }
   water(active) {
     if (active === this.waterActive) return;
@@ -390,13 +399,18 @@ function createWaterDrop(scene) {
   const dropCore = new THREE.Mesh(dropGeometry, dropMaterial);
   dropCore.renderOrder = 8;
   dropCore.castShadow = true;
+  const dropEdgeUniforms = {
+    rimTint: { value: new THREE.Color(0x618d9e) },
+    rimHighlight: { value: new THREE.Color(0xffffff) }
+  };
   const dropEdgeMaterial = new THREE.ShaderMaterial({
+    uniforms: dropEdgeUniforms,
     transparent: true,
     depthWrite: false,
     side: THREE.FrontSide,
     toneMapped: false,
     vertexShader: `varying vec3 vDropNormal; varying vec3 vDropView; void main(){vec4 mv=modelViewMatrix*vec4(position,1.0);vDropNormal=normalize(normalMatrix*normal);vDropView=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}`,
-    fragmentShader: `varying vec3 vDropNormal; varying vec3 vDropView; void main(){float fresnel=pow(1.0-max(dot(normalize(vDropNormal),normalize(vDropView)),0.0),2.15);vec3 color=mix(vec3(.38,.61,.72),vec3(1.0,1.0,1.0),fresnel);float alpha=.045+fresnel*.42;gl_FragColor=vec4(color,alpha);}`
+    fragmentShader: `varying vec3 vDropNormal; varying vec3 vDropView; uniform vec3 rimTint; uniform vec3 rimHighlight; void main(){float fresnel=pow(1.0-max(dot(normalize(vDropNormal),normalize(vDropView)),0.0),2.15);vec3 color=mix(rimTint,rimHighlight,fresnel);float alpha=.045+fresnel*.42;gl_FragColor=vec4(color,alpha);}`
   });
   const dropEdge = new THREE.Mesh(dropGeometry, dropEdgeMaterial);
   dropEdge.scale.setScalar(1.018);
@@ -404,6 +418,12 @@ function createWaterDrop(scene) {
   drop.add(dropCore, dropEdge);
   drop.visible = false;
   scene.add(drop);
+  const setDarkMode = (dark) => {
+    dropMaterial.color.setHex(dark ? 0x54b9ed : 0xf8fcff);
+    dropMaterial.attenuationColor.setHex(dark ? 0x5bc5f6 : 0xc6e8f4);
+    dropEdgeUniforms.rimTint.value.setHex(dark ? 0x2388c5 : 0x618d9e);
+    dropEdgeUniforms.rimHighlight.value.setHex(dark ? 0x9bdfff : 0xffffff);
+  };
 
   const splashGeometry = new THREE.SphereGeometry(0.027, 14, 12);
   const splashMaterial = new THREE.MeshPhysicalMaterial({ color: 0xd8f3ff, roughness: 0.018, transmission: 0.82, thickness: 0.16, ior: 1.33, clearcoat: 1, transparent: true, opacity: 0.9, depthWrite: false });
@@ -515,7 +535,7 @@ function createWaterDrop(scene) {
     const front = appearing ? form.span * (1 - THREE.MathUtils.smoothstep(time, 0, REVEAL_DURATION)) : dissolve * form.span;
     return { dissolve, front, impactY, dropActive, impacted: time >= DISSOLVE_START };
   };
-  return { update };
+  return { update, setDarkMode };
 }
 
 function createFragmentField(scene, form) {
@@ -650,6 +670,7 @@ async function start() {
   edgeFill.position.set(3.2, 0.5, 2.6);
   scene.add(edgeFill);
   const ground = createGround(scene);
+  const dropSystem = createWaterDrop(scene);
 
   const themeToggle = document.querySelector('#theme-toggle');
   const themeLabel = document.querySelector('#theme-label');
@@ -677,6 +698,7 @@ async function start() {
     const colors = dark ? palette.dark : palette.light;
     document.body.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    dropSystem.setDarkMode(dark);
     scene.background.set(colors.background);
     scene.fog.color.set(colors.background);
     backdrop.uniforms.wallLowColor.value.setHex(colors.wallLow);
@@ -722,7 +744,6 @@ async function start() {
     form.model.position.y = 0;
     activeObject.add(form.model);
   });
-  const dropSystem = createWaterDrop(scene);
   const audio = new DissolveAudio();
   const soundButton = document.querySelector('#sound-toggle');
   const soundLabel = document.querySelector('#sound-label');
@@ -827,6 +848,7 @@ async function start() {
     }
     if (phase >= DISSOLVE_START && phase < DISSOLVE_START + DISSOLVE_DURATION) {
       fragmentCursor = fragmentSystem.update(activeObject, fragmentCursor, activity.front, dt);
+      audio.fizz(true);
       const dissolveEnd = DISSOLVE_START + DISSOLVE_DURATION;
       if (phase - lastBubble > 0.2 && phase < dissolveEnd - 0.14) {
         lastBubble = phase;
@@ -839,6 +861,8 @@ async function start() {
         bubble.mesh.visible = true;
         audio.bubble();
       }
+    } else {
+      audio.fizz(false);
     }
     bubbles.forEach((bubble) => {
       if (!bubble.active) return;
