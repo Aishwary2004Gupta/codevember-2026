@@ -7,20 +7,22 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const previewMode = new URLSearchParams(location.search).has('preview');
 document.body.classList.toggle('preview', previewMode);
 
-const OBJECT_Y = -0.02;
-const WATER_TOP = 3.5;
-const CYCLE_DURATION = 11.4;
-const REVEAL_DURATION = 1.1;
-const DISSOLVE_START = 1.45;
-const DISSOLVE_DURATION = 8.35;
+const OBJECT_Y = -0.04;
+const WATER_TOP = 2.5;
+const CYCLE_DURATION = 10.4;
+const REVEAL_DURATION = 0.68;
+const DROP_START = 0.92;
+const DROP_DURATION = 0.86;
+const DISSOLVE_START = DROP_START + DROP_DURATION;
+const DISSOLVE_DURATION = 7.45;
 const SHARD_COUNT = 1120;
 const FORM_DEFS = [
-  { name: 'SKULL', material: 'CHALK · CALCITE', asset: 'skull.obj', color: 0xe2d6bd, roughness: 0.37, metalness: 0.02, clearcoat: 0.28 },
-  { name: 'DONUT', material: 'GLAZE · CARAMEL', type: 'donut', color: 0xb96d39, roughness: 0.19, metalness: 0.04, clearcoat: 0.94 },
-  { name: 'ASTRONAUT', material: 'CERAMIC · TITANIUM', asset: 'astronaut.obj', color: 0xa9c8cb, roughness: 0.23, metalness: 0.48, clearcoat: 0.88 },
-  { name: 'HAND', material: 'PORCELAIN · CLAY', asset: 'hand.obj', color: 0xd8b6a0, roughness: 0.28, metalness: 0.02, clearcoat: 0.52 },
-  { name: 'METEOR', material: 'BASALT · MINERAL', type: 'rock', color: 0x8caaa8, roughness: 0.61, metalness: 0.16, clearcoat: 0.14 },
-  { name: 'DUCK', material: 'SALT · PINK HALITE', asset: 'duck.obj', color: 0xd77883, roughness: 0.34, metalness: 0.02, clearcoat: 0.42 }
+  { name: 'SKULL', material: 'OPAL · CHROME', asset: 'skull.obj', color: 0xdce6ed, roughness: 0.11, metalness: 0.54, clearcoat: 1 },
+  { name: 'DONUT', material: 'GLAZED · IRIDESCENT', type: 'donut', color: 0xc6a5ff, roughness: 0.14, metalness: 0.62, clearcoat: 1 },
+  { name: 'ASTRONAUT', material: 'BLUE TITANIUM', asset: 'astronaut.obj', color: 0x83d4e8, roughness: 0.13, metalness: 0.76, clearcoat: 1 },
+  { name: 'HAND', material: 'ROSE QUARTZ · GLASS', asset: 'hand.obj', color: 0xe5a9c5, roughness: 0.12, metalness: 0.54, clearcoat: 1 },
+  { name: 'METEOR', material: 'VIOLET · MERCURY', type: 'rock', color: 0xa6b7ef, roughness: 0.2, metalness: 0.78, clearcoat: 0.96 },
+  { name: 'DUCK', material: 'PEARL · CHROME', asset: 'duck.obj', color: 0xf2b9a4, roughness: 0.16, metalness: 0.61, clearcoat: 1 }
 ];
 
 class DissolveAudio {
@@ -32,6 +34,7 @@ class DissolveAudio {
     this.fizzGain = null;
     this.noise = null;
     this.fizzActive = false;
+    this.waterActive = false;
   }
   async initialize() {
     if (this.context) return;
@@ -66,7 +69,7 @@ class DissolveAudio {
     this.enabled = !this.enabled;
     await this.context.resume();
     this.master.gain.setTargetAtTime(this.enabled ? 0.42 : 0, this.context.currentTime, 0.08);
-    this.waterGain.gain.setTargetAtTime(this.enabled ? 0.055 : 0.0001, this.context.currentTime, 0.14);
+    this.waterGain.gain.setTargetAtTime(this.enabled && this.waterActive ? 0.035 : 0.0001, this.context.currentTime, 0.14);
     this.fizzGain.gain.setTargetAtTime(this.enabled && this.fizzActive ? 0.1 : 0.0001, this.context.currentTime, 0.16);
     return this.enabled;
   }
@@ -74,6 +77,12 @@ class DissolveAudio {
     this.fizzActive = active;
     if (!this.enabled || !this.context) return;
     this.fizzGain.gain.setTargetAtTime(active ? 0.1 : 0.0001, this.context.currentTime, active ? 0.1 : 0.26);
+  }
+  water(active) {
+    if (active === this.waterActive) return;
+    this.waterActive = active;
+    if (!this.enabled || !this.context) return;
+    this.waterGain.gain.setTargetAtTime(active ? 0.035 : 0.0001, this.context.currentTime, active ? 0.08 : 0.18);
   }
   splash() {
     if (!this.enabled || !this.context) return;
@@ -137,7 +146,7 @@ function parseOBJ(text, targetHeight = 1.38, maxWidth = 1.34) {
   }
   const originalHeight = Math.max(max[1] - min[1], 0.00001);
   const originalWidth = Math.max(max[0] - min[0], max[2] - min[2], 0.00001);
-  const scale = Math.min(targetHeight / originalHeight, maxWidth / originalWidth);
+  const scale = Math.min(1.58 / originalHeight, 1.58 / originalWidth);
   const smoothNormals = new Float64Array(vertices.length * 3);
   for (const [ia, ib, ic] of faces) {
     const a = vertices[ia], b = vertices[ib], c = vertices[ic];
@@ -235,9 +244,9 @@ function createErosionMaterial(form, top, span) {
     metalness: form.metalness,
     clearcoat: form.clearcoat,
     clearcoatRoughness: Math.max(0.04, form.roughness * 0.42),
-    sheen: form.id === 'skull' || form.id === 'hand' ? 0.2 : 0.08,
+    sheen: form.name === 'SKULL' || form.name === 'HAND' ? 0.22 : 0.12,
     sheenColor: new THREE.Color(form.color).lerp(new THREE.Color(0xffffff), 0.48),
-    envMapIntensity: 1.25,
+    envMapIntensity: 1.8,
     side: THREE.DoubleSide
   });
   const uniforms = { front: { value: span }, top: { value: OBJECT_Y + top }, span: { value: span } };
@@ -301,12 +310,12 @@ function createBackdrop(scene) {
       varying vec2 vUv;
       void main(){
         float h=vUv.y;
-        vec3 low=vec3(0.012,0.034,0.042);
-        vec3 high=vec3(0.062,0.145,0.16);
+        vec3 low=vec3(0.035,0.060,0.105);
+        vec3 high=vec3(0.20,0.29,0.43);
         vec3 color=mix(low,high,smoothstep(0.0,0.92,h));
-        float glow=exp(-length((vUv-vec2(.5,.61))*vec2(2.2,1.35))*3.2);
-        float veil=sin(vUv.y*7.0+vUv.x*2.4)*0.018;
-        color+=vec3(.11,.18,.19)*glow*.5;
+        float glow=exp(-length((vUv-vec2(.51,.58))*vec2(2.0,1.25))*3.0);
+        float veil=sin(vUv.y*5.0+vUv.x*2.0)*0.008;
+        color+=vec3(.24,.37,.56)*glow*.46;
         color+=veil;
         gl_FragColor=vec4(color,1.0);
         #include <tonemapping_fragment>
@@ -314,186 +323,138 @@ function createBackdrop(scene) {
       }`
   });
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(30, 18), material);
-  wall.position.set(0, 1.3, -3.5);
+  wall.position.set(0, 1.5, -4.2);
   wall.renderOrder = -10;
   scene.add(wall);
+
+  const panelMaterial = new THREE.MeshStandardMaterial({ color: 0x273a5a, roughness: 0.42, metalness: 0.38 });
+  const panelGeometry = new THREE.BoxGeometry(1.38, 5.2, 0.08);
+  [-3.0, -1.48, 0.04, 1.56, 3.08].forEach((x, index) => {
+    const panel = new THREE.Mesh(panelGeometry, panelMaterial);
+    panel.position.set(x, 1.35, -4.08);
+    panel.material = panelMaterial.clone();
+    panel.material.color.setHex(index % 2 ? 0x273b5b : 0x20334f);
+    scene.add(panel);
+  });
+  const stripMaterial = new THREE.MeshBasicMaterial({ color: 0x9bc8ff, toneMapped: false });
+  const stripGeometry = new THREE.BoxGeometry(0.018, 4.85, 0.025);
+  [-2.76, -0.72, 1.32, 3.36].forEach((x) => {
+    const strip = new THREE.Mesh(stripGeometry, stripMaterial);
+    strip.position.set(x, 1.35, -3.99);
+    scene.add(strip);
+  });
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.025, 0.035), stripMaterial);
+  lintel.position.set(0, 3.84, -4.0);
+  scene.add(lintel);
 }
 
 function createGround(scene) {
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(120, 120),
-    new THREE.MeshPhysicalMaterial({ color: 0x0e2228, roughness: 0.38, metalness: 0.2, clearcoat: 0.28 })
+    new THREE.MeshPhysicalMaterial({ color: 0x18243a, roughness: 0.25, metalness: 0.48, clearcoat: 0.72, clearcoatRoughness: 0.19 })
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.92;
+  ground.position.y = -1.16;
   ground.receiveShadow = true;
   scene.add(ground);
-  const dais = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.34, 1.42, 0.12, 128),
-    new THREE.MeshPhysicalMaterial({ color: 0x172f34, roughness: 0.27, metalness: 0.36, clearcoat: 0.45 })
-  );
-  dais.position.y = -0.94;
-  dais.receiveShadow = true;
-  dais.castShadow = true;
-  scene.add(dais);
-  const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(1.31, 0.018, 10, 128),
-    new THREE.MeshStandardMaterial({ color: 0x72cbd0, metalness: 0.66, roughness: 0.23 })
-  );
-  rim.rotation.x = Math.PI / 2;
-  rim.position.y = -0.87;
-  scene.add(rim);
-  const waterMaterial = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uDye: { value: new THREE.Color(0x74d3d5) }, uAmount: { value: 0 } },
-    vertexShader: `uniform float uTime; varying vec2 vUv; varying float vRipple; void main(){vUv=uv; vec3 p=position; float r=length(p.xy); float wave=sin(r*48.0-uTime*3.2)*.004+sin(r*26.0-uTime*2.1)*.006; p.z+=wave; vRipple=wave; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}`,
-    fragmentShader: `
-      uniform float uTime;
-      uniform vec3 uDye;
-      uniform float uAmount;
-      varying vec2 vUv;
-      varying float vRipple;
-      void main(){
-        float r=length(vUv-vec2(.5))*2.0;
-        float ring=pow(max(0.0,sin(r*62.0-uTime*4.0)),18.0);
-        float edge=1.0-smoothstep(.91,1.0,r);
-        vec3 base=vec3(.10,.34,.37);
-        vec3 color=mix(base,uDye,uAmount*.38);
-        color=mix(color,vec3(.67,.91,.90),ring*.36);
-        float alpha=(.6+ring*.2)*edge;
-        gl_FragColor=vec4(color,alpha);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`
-  });
-  const water = new THREE.Mesh(new THREE.CircleGeometry(1.31, 128), waterMaterial);
-  water.rotation.x = -Math.PI / 2;
-  water.position.y = -0.868;
-  water.renderOrder = 2;
-  scene.add(water);
-  const rings = Array.from({ length: 3 }, (_, index) => {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.009, 8, 96), new THREE.MeshBasicMaterial({ color: 0xb5f7f7, transparent: true, opacity: 0, depthWrite: false }));
-    ring.rotation.x = Math.PI / 2;
-    ring.position.set(0, -0.85 + index * 0.002, 0);
-    ring.userData.phase = index * 0.34;
-    scene.add(ring);
-    return ring;
-  });
-  return { waterMaterial, rings };
-}
-
-function streamMaterial(color, alpha) {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uAlpha: { value: alpha }, uTint: { value: new THREE.Color(color) } },
-    vertexShader: `uniform float uTime; varying vec2 vUv; void main(){vUv=uv; vec3 p=position; p.x+=sin(uv.y*8.0-uTime*2.0+uv.x*6.0)*.012; p.z+=cos(uv.y*6.0-uTime*2.6+uv.x*4.0)*.009; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}`,
-    fragmentShader: `
-      uniform float uTime;
-      uniform float uAlpha;
-      uniform vec3 uTint;
-      varying vec2 vUv;
-      void main(){
-        float strand=pow(max(0.0,sin(vUv.x*54.0+sin(vUv.y*5.0-uTime*1.8)*3.0)),10.0);
-        float turbulence=.5+.5*sin(vUv.y*18.0-uTime*7.0+sin(vUv.x*10.0)*2.0);
-        float pulse=.5+.5*sin(vUv.y*9.0-uTime*10.0+sin(vUv.y*3.0-vUv.x*7.0));
-        float edge=1.0-smoothstep(.29,.5,abs(vUv.x-.5));
-        float alpha=edge*uAlpha*(.15+strand*.28+turbulence*.15+pulse*.13);
-        vec3 tint=mix(uTint,vec3(1.0),strand*.66+pulse*.3);
-        gl_FragColor=vec4(tint,alpha);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`
+  const lineMaterial = new THREE.MeshBasicMaterial({ color: 0x5877a5, transparent: true, opacity: 0.34 });
+  [-2.25, 2.25].forEach((x) => {
+    const inlay = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.003, 9), lineMaterial);
+    inlay.position.set(x, -1.155, -1.2);
+    scene.add(inlay);
   });
 }
 
-function createWaterfall(scene) {
-  const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.06, 1, 32, 18, true), streamMaterial(0x6cc5d0, 0.3));
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.025, 1, 24, 16, true), streamMaterial(0xe7ffff, 0.5));
-  outer.position.x = 0;
-  core.position.x = 0;
-  outer.renderOrder = 3;
-  core.renderOrder = 4;
-  scene.add(outer, core);
-  const beadGeometry = new THREE.SphereGeometry(0.031, 14, 12);
-  const beadMaterial = new THREE.MeshPhysicalMaterial({ color: 0xc7f9fa, roughness: 0.035, metalness: 0, transmission: 0.72, thickness: 0.06, ior: 1.04, clearcoat: 1, transparent: true, opacity: 0.86, depthWrite: false });
-  const beads = Array.from({ length: 13 }, (_, index) => {
-    const bead = new THREE.Mesh(beadGeometry, beadMaterial);
-    bead.userData.phase = index / 13;
-    scene.add(bead);
-    return bead;
-  });
-  const splashGeometry = new THREE.SphereGeometry(0.024, 12, 10);
-  const splashMaterial = new THREE.MeshPhysicalMaterial({ color: 0xc5faff, roughness: 0.045, metalness: 0, transmission: 0.52, thickness: 0.09, ior: 1.05, clearcoat: 1, transparent: true, opacity: 0.92, depthWrite: false });
-  const splashDrops = Array.from({ length: 96 }, () => {
+function createWaterDrop(scene) {
+  const dropGeometry = new THREE.LatheGeometry([
+    new THREE.Vector2(0, -0.2), new THREE.Vector2(0.09, -0.19), new THREE.Vector2(0.145, -0.12),
+    new THREE.Vector2(0.15, -0.02), new THREE.Vector2(0.12, 0.09), new THREE.Vector2(0.07, 0.17), new THREE.Vector2(0, 0.24)
+  ], 40);
+  const dropMaterial = new THREE.MeshPhysicalMaterial({ color: 0xe4f7ff, roughness: 0.015, metalness: 0.015, transmission: 0.96, thickness: 0.72, ior: 1.333, clearcoat: 1, clearcoatRoughness: 0.015, envMapIntensity: 1.8, transparent: true, opacity: 0.93, depthWrite: false });
+  const drop = new THREE.Mesh(dropGeometry, dropMaterial);
+  drop.visible = false;
+  drop.renderOrder = 8;
+  scene.add(drop);
+
+  const splashGeometry = new THREE.SphereGeometry(0.027, 14, 12);
+  const splashMaterial = new THREE.MeshPhysicalMaterial({ color: 0xd8f3ff, roughness: 0.018, transmission: 0.82, thickness: 0.16, ior: 1.33, clearcoat: 1, transparent: true, opacity: 0.9, depthWrite: false });
+  const splashDrops = Array.from({ length: 28 }, () => {
     const mesh = new THREE.Mesh(splashGeometry, splashMaterial);
     mesh.visible = false;
+    mesh.renderOrder = 7;
     scene.add(mesh);
-    return { mesh, active: false, age: 0, life: 1.1, velocity: new THREE.Vector3() };
+    return { mesh, active: false, age: 0, life: 0.9, velocity: new THREE.Vector3() };
   });
-  let splashClock = 0;
-  let previousImpact = 0;
-  const direction = new THREE.Vector3(0, 1, 0);
-  const update = (form, time, dt, audio, pool) => {
+  const ripples = Array.from({ length: 3 }, (_, index) => {
+    const mesh = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.007, 8, 64), new THREE.MeshBasicMaterial({ color: 0xc8edff, transparent: true, opacity: 0, depthWrite: false }));
+    mesh.rotation.x = Math.PI / 2;
+    mesh.renderOrder = 6;
+    mesh.userData.delay = index * 0.16;
+    scene.add(mesh);
+    return mesh;
+  });
+  let lastPhase = -1;
+  let impactY = 0;
+  let impactTime = -10;
+  const update = (form, time, dt, audio) => {
     const dissolve = THREE.MathUtils.clamp((time - DISSOLVE_START) / DISSOLVE_DURATION, 0, 1);
-    const impactY = THREE.MathUtils.lerp(OBJECT_Y + form.top + 0.015, -0.82, dissolve);
-    const length = Math.max(0.2, WATER_TOP - impactY);
-    [outer, core].forEach((mesh) => {
-      mesh.position.set(0, impactY + length / 2, 0);
-      mesh.scale.y = length;
-      mesh.material.uniforms.uTime.value = time;
-    });
-    beads.forEach((bead, index) => {
-      const travel = (time * 1.45 + bead.userData.phase) % 1;
-      bead.position.set(0, WATER_TOP - travel * length, Math.sin(time * 12 + index) * 0.018);
-      bead.scale.setScalar(0.62 + 0.28 * Math.sin(time * 8 + index));
-    });
-
-    const rebuild = time < REVEAL_DURATION ? 1 - THREE.MathUtils.smoothstep(time, 0, REVEAL_DURATION) : 0;
-    const front = time < REVEAL_DURATION ? form.span * (1 - rebuild) : dissolve * form.span;
-    if (time >= DISSOLVE_START && time < DISSOLVE_START + DISSOLVE_DURATION) {
-      splashClock -= dt;
-      if (splashClock <= 0) {
-        let emitted = 0;
-        for (const drop of splashDrops) {
-          if (drop.active) continue;
-          drop.active = true;
-          drop.age = 0;
-          drop.life = 0.72 + Math.random() * 0.65;
-          const angle = Math.random() * Math.PI * 2;
-          const radius = Math.random() * 0.15;
-          drop.mesh.position.set(Math.cos(angle) * radius, impactY + (Math.random() - 0.5) * 0.04, Math.sin(angle) * radius);
-          drop.velocity.set(Math.cos(angle) * (0.35 + Math.random() * 0.68), 0.38 + Math.random() * 0.76, Math.sin(angle) * (0.35 + Math.random() * 0.68));
-          drop.mesh.scale.setScalar(0.58 + Math.random() * 0.9);
-          drop.mesh.visible = true;
-          emitted++;
-          if (emitted >= 5) break;
-        }
-        splashClock = 0.11 + Math.random() * 0.08;
-        audio.splash();
-      }
+    impactY = OBJECT_Y + form.top + 0.035;
+    const dropActive = time >= DROP_START && time < DISSOLVE_START;
+    drop.visible = dropActive;
+    if (dropActive) {
+      const travel = THREE.MathUtils.smoothstep((time - DROP_START) / DROP_DURATION, 0, 1);
+      drop.position.set(0, THREE.MathUtils.lerp(WATER_TOP, impactY + 0.12, travel), 0);
+      drop.scale.set(0.8 + travel * 0.12, 0.96 + (1 - travel) * 0.38, 0.8 + travel * 0.12);
+    } else {
+      drop.scale.setScalar(0.001);
     }
-    splashDrops.forEach((drop) => {
-      if (!drop.active) return;
-      drop.age += dt;
-      drop.velocity.y -= 1.55 * dt;
-      drop.mesh.position.addScaledVector(drop.velocity, dt);
-      const fade = Math.max(0, 1 - drop.age / drop.life);
-      drop.mesh.scale.setScalar(Math.max(0.02, fade));
-      drop.mesh.material.opacity = fade * 0.92;
-      if (drop.age >= drop.life) { drop.active = false; drop.mesh.visible = false; }
+    audio.water(dropActive);
+
+    if (lastPhase >= 0 && time < lastPhase) {
+      splashDrops.forEach((item) => { item.active = false; item.mesh.visible = false; });
+      impactTime = -10;
+    }
+    if (time >= DISSOLVE_START && lastPhase < DISSOLVE_START) {
+      impactTime = time;
+      for (const item of splashDrops) {
+        const angle = Math.random() * Math.PI * 2;
+        item.active = true;
+        item.age = 0;
+        item.life = 0.48 + Math.random() * 0.72;
+        item.mesh.position.set(Math.cos(angle) * (0.05 + Math.random() * 0.1), impactY + (Math.random() - 0.5) * 0.06, Math.sin(angle) * (0.05 + Math.random() * 0.1));
+        item.velocity.set(Math.cos(angle) * (0.35 + Math.random() * 0.92), 0.42 + Math.random() * 0.96, Math.sin(angle) * (0.35 + Math.random() * 0.92));
+        item.mesh.scale.set(0.68, 1.3, 0.68);
+        item.mesh.visible = true;
+      }
+      audio.splash();
+    }
+    lastPhase = time;
+
+    const sinceImpact = time - impactTime;
+    ripples.forEach((ring) => {
+      const age = sinceImpact - ring.userData.delay;
+      const active = age >= 0 && age < 0.72;
+      ring.visible = active;
+      if (active) {
+        const p = age / 0.72;
+        ring.position.set(0, impactY - 0.035 + ring.userData.delay * 0.008, 0);
+        ring.scale.setScalar(0.35 + p * 3.8);
+        ring.material.opacity = (1 - p) * 0.52;
+      }
     });
-    pool.waterMaterial.uniforms.uTime.value = time;
-    pool.waterMaterial.uniforms.uDye.value.setHex(form.color);
-    pool.waterMaterial.uniforms.uAmount.value = dissolve;
-    pool.rings.forEach((ring, index) => {
-      const p = (time * 0.43 + ring.userData.phase) % 1;
-      ring.scale.setScalar(0.35 + p * 4.5);
-      ring.material.opacity = (1 - p) * 0.27;
+    splashDrops.forEach((item) => {
+      if (!item.active) return;
+      item.age += dt;
+      item.velocity.y -= 1.85 * dt;
+      item.mesh.position.addScaledVector(item.velocity, dt);
+      const fade = Math.max(0, 1 - item.age / item.life);
+      item.mesh.scale.set(0.68 * fade, 1.3 * fade, 0.68 * fade);
+      item.mesh.material.opacity = 0.9 * fade;
+      if (item.age >= item.life) { item.active = false; item.mesh.visible = false; }
     });
-    return { dissolve, front, impactY };
+    const appearing = time < REVEAL_DURATION;
+    const front = appearing ? form.span * (1 - THREE.MathUtils.smoothstep(time, 0, REVEAL_DURATION)) : dissolve * form.span;
+    return { dissolve, front, impactY, dropActive, impacted: time >= DISSOLVE_START };
   };
   return { update };
 }
@@ -579,7 +540,7 @@ async function start() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
-  const bg = new THREE.Color('#082027');
+  const bg = new THREE.Color('#17243a');
   scene.background = bg;
   scene.fog = new THREE.Fog(bg, 14, 34);
   createBackdrop(scene);
@@ -603,8 +564,8 @@ async function start() {
     if (object.material && !Array.isArray(object.material)) object.material.dispose();
   });
   pmrem.dispose();
-  scene.add(new THREE.HemisphereLight(0xe3fbff, 0x263b36, 1.35));
-  const key = new THREE.DirectionalLight(0xe0f8ff, 3.4);
+  scene.add(new THREE.HemisphereLight(0xe4f2ff, 0x27324b, 1.45));
+  const key = new THREE.DirectionalLight(0xeaf6ff, 4.2);
   key.position.set(-3.5, 7, 4.6);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
@@ -615,13 +576,16 @@ async function start() {
   key.shadow.bias = -0.00015;
   key.shadow.normalBias = 0.03;
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0x78e1e8, 3.8);
+  const rim = new THREE.DirectionalLight(0x79b7ff, 4.1);
   rim.position.set(4, 3.4, -4.5);
   scene.add(rim);
-  const warmFill = new THREE.PointLight(0xe7b990, 1.6, 7, 2);
-  warmFill.position.set(-2.8, 1.1, 3.8);
-  scene.add(warmFill);
-  const pool = createGround(scene);
+  const violetFill = new THREE.PointLight(0xc3a1ff, 1.35, 8, 2);
+  violetFill.position.set(-2.8, 1.1, 3.8);
+  scene.add(violetFill);
+  const edgeFill = new THREE.PointLight(0x78d8ff, 1.2, 8, 2);
+  edgeFill.position.set(3.2, 0.5, 2.6);
+  scene.add(edgeFill);
+  createGround(scene);
 
   const forms = await Promise.all(FORM_DEFS.map(loadForm));
   const fragments = forms.map((form) => createFragmentField(scene, form));
@@ -632,7 +596,7 @@ async function start() {
     form.model.position.y = 0;
     activeObject.add(form.model);
   });
-  const waterfall = createWaterfall(scene);
+  const dropSystem = createWaterDrop(scene);
   const audio = new DissolveAudio();
   const soundButton = document.querySelector('#sound-toggle');
   const soundLabel = document.querySelector('#sound-label');
@@ -643,9 +607,10 @@ async function start() {
     soundLabel.textContent = enabled ? 'SOUND ON' : 'SOUND OFF';
   });
 
-  const batchNumber = document.querySelector('#batch-number');
-  const formLabel = document.querySelector('#medicine-label');
-  const materialLabel = document.querySelector('#material-label');
+  const batchNumber = document.querySelector('#form-number');
+  const formLabel = document.querySelector('#form-name');
+  const materialLabel = document.querySelector('#form-material');
+  const momentLabel = document.querySelector('#moment-label');
   let activeIndex = -1;
   let fragmentCursor = 0;
   const selectForm = (index) => {
@@ -717,17 +682,20 @@ async function start() {
     }
     const form = forms[index];
     const fragmentSystem = fragments[index];
-    const rebuild = THREE.MathUtils.clamp(phase / REVEAL_DURATION, 0, 1);
-    const dissolve = THREE.MathUtils.clamp((phase - DISSOLVE_START) / DISSOLVE_DURATION, 0, 1);
-    const front = phase < REVEAL_DURATION ? form.span * (1 - THREE.MathUtils.smoothstep(rebuild, 0, 1)) : dissolve * form.span;
-    form.uniforms.front.value = front;
     form.uniforms.top.value = OBJECT_Y + form.top;
     activeObject.rotation.y = phase * 0.16;
     activeObject.rotation.x = Math.sin(absolute * 0.31) * 0.018;
     activeObject.rotation.z = Math.sin(absolute * 0.24 + index) * 0.012;
     activeObject.updateMatrixWorld(true);
 
-    const activity = waterfall.update(form, phase, dt, audio, pool);
+    const activity = dropSystem.update(form, phase, dt, audio);
+    form.uniforms.front.value = activity.front;
+    if (momentLabel) {
+      if (phase < DROP_START) momentLabel.textContent = phase < REVEAL_DURATION ? 'FORMING IN THE AIR' : 'WAITING FOR A DROP';
+      else if (phase < DISSOLVE_START) momentLabel.textContent = 'A DROP IS FALLING';
+      else if (activity.dissolve < 0.94) momentLabel.textContent = 'WATER / SURFACE REACTION';
+      else momentLabel.textContent = 'FORM RETURNING';
+    }
     if (phase >= DISSOLVE_START && phase < DISSOLVE_START + DISSOLVE_DURATION) {
       fragmentCursor = fragmentSystem.update(activeObject, fragmentCursor, activity.front, dt);
       if (phase - lastBubble > 0.075) {
