@@ -22,7 +22,10 @@ const FORM_DEFS = [
   { name: 'ASTRONAUT', material: 'BLUE TITANIUM', asset: 'astronaut.obj', color: 0x83d4e8, roughness: 0.13, metalness: 0.76, clearcoat: 1 },
   { name: 'HAND', material: 'ROSE QUARTZ · GLASS', asset: 'hand.obj', color: 0xe5a9c5, roughness: 0.12, metalness: 0.54, clearcoat: 1 },
   { name: 'METEOR', material: 'VIOLET · MERCURY', type: 'rock', color: 0xa6b7ef, roughness: 0.2, metalness: 0.78, clearcoat: 0.96 },
-  { name: 'DUCK', material: 'PEARL · CHROME', asset: 'duck.obj', color: 0xf2b9a4, roughness: 0.16, metalness: 0.61, clearcoat: 1 }
+  { name: 'DUCK', material: 'PEARL · CHROME', asset: 'duck.obj', color: 0xf2b9a4, roughness: 0.16, metalness: 0.61, clearcoat: 1 },
+  { name: 'CAPSULE', material: 'SILK · GELATIN', asset: 'tablet-capsule.obj', color: 0xb0d7ef, roughness: 0.16, metalness: 0.24, clearcoat: 1 },
+  { name: 'HEART TABLET', material: 'ROSE · CERAMIC', asset: 'tablet-heart.obj', color: 0xf0a4ad, roughness: 0.2, metalness: 0.24, clearcoat: 1 },
+  { name: 'FLOWER TABLET', material: 'PEARL · ENAMEL', asset: 'tablet-flower.obj', color: 0xe9c794, roughness: 0.17, metalness: 0.28, clearcoat: 1 }
 ];
 
 class DissolveAudio {
@@ -271,7 +274,23 @@ function createErosionMaterial(form, top, span) {
     material.userData.shader = shader;
   };
   material.customProgramCacheKey = () => 'day30-surface-erosion-v1';
-  return { material, uniforms };
+  const depthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+  depthMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms.uErodeFront = uniforms.front;
+    shader.uniforms.uErodeTop = uniforms.top;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vErodeWorld;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvErodeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vErodeWorld;\nuniform float uErodeFront;\nuniform float uErodeTop;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        float shadowNoise = sin(vErodeWorld.x * 11.4 + sin(vErodeWorld.y * 10.2 + vErodeWorld.z * 13.7)) * 0.018
+          + sin(vErodeWorld.x * 26.3 + vErodeWorld.z * 19.1 + vErodeWorld.y * 7.5) * 0.008;
+        float shadowField = length(vErodeWorld.xz) * 0.76 + max(0.0, uErodeTop - vErodeWorld.y) * 0.44 + shadowNoise;
+        if (shadowField < uErodeFront) discard;`);
+  };
+  depthMaterial.customProgramCacheKey = () => 'day30-surface-erosion-shadow-v1';
+  return { material, depthMaterial, uniforms };
 }
 
 async function loadForm(form) {
@@ -293,8 +312,9 @@ async function loadForm(form) {
   const height = bounds.max.y - bounds.min.y;
   const radial = Math.hypot(Math.max(Math.abs(bounds.min.x), Math.abs(bounds.max.x)), Math.max(Math.abs(bounds.min.z), Math.abs(bounds.max.z)));
   const span = radial * 0.76 + height * 0.44 + 0.055;
-  const { material, uniforms } = createErosionMaterial(form, top, span);
+  const { material, depthMaterial, uniforms } = createErosionMaterial(form, top, span);
   const model = new THREE.Mesh(geometry, material);
+  model.customDepthMaterial = depthMaterial;
   model.castShadow = true;
   model.receiveShadow = true;
   model.position.y = OBJECT_Y;
@@ -310,12 +330,12 @@ function createBackdrop(scene) {
       varying vec2 vUv;
       void main(){
         float h=vUv.y;
-        vec3 low=vec3(0.035,0.060,0.105);
-        vec3 high=vec3(0.105,0.16,0.255);
+        vec3 low=vec3(0.70,0.66,0.59);
+        vec3 high=vec3(0.96,0.94,0.88);
         vec3 color=mix(low,high,smoothstep(0.0,0.92,h));
         float glow=exp(-length((vUv-vec2(.51,.58))*vec2(2.0,1.25))*3.0);
         float veil=sin(vUv.y*5.0+vUv.x*2.0)*0.008;
-        color+=vec3(.18,.29,.45)*glow*.38;
+        color+=vec3(.16,.12,.08)*glow*.34;
         color+=veil;
         gl_FragColor=vec4(color,1.0);
         #include <tonemapping_fragment>
@@ -327,7 +347,7 @@ function createBackdrop(scene) {
   wall.renderOrder = -10;
   scene.add(wall);
 
-  const stripMaterial = new THREE.MeshBasicMaterial({ color: 0x9bc8ff, toneMapped: false });
+  const stripMaterial = new THREE.MeshBasicMaterial({ color: 0xffedcf, toneMapped: false });
   const stripGeometry = new THREE.BoxGeometry(0.018, 4.85, 0.025);
   [-2.76, 3.36].forEach((x) => {
     const strip = new THREE.Mesh(stripGeometry, stripMaterial);
@@ -339,13 +359,13 @@ function createBackdrop(scene) {
 function createGround(scene) {
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(120, 120),
-    new THREE.MeshPhysicalMaterial({ color: 0x18243a, roughness: 0.25, metalness: 0.48, clearcoat: 0.72, clearcoatRoughness: 0.19 })
+    new THREE.MeshPhysicalMaterial({ color: 0xe0d8ca, roughness: 0.34, metalness: 0.08, clearcoat: 0.28, clearcoatRoughness: 0.32 })
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -1.16;
   ground.receiveShadow = true;
   scene.add(ground);
-  const lineMaterial = new THREE.MeshBasicMaterial({ color: 0x5877a5, transparent: true, opacity: 0.34 });
+  const lineMaterial = new THREE.MeshBasicMaterial({ color: 0xa99f90, transparent: true, opacity: 0.24 });
   [-2.25, 2.25].forEach((x) => {
     const inlay = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.003, 9), lineMaterial);
     inlay.position.set(x, -1.155, -1.2);
@@ -357,8 +377,8 @@ function createWaterDrop(scene) {
   const dropGeometry = new THREE.LatheGeometry([
     new THREE.Vector2(0, -0.2), new THREE.Vector2(0.09, -0.19), new THREE.Vector2(0.145, -0.12),
     new THREE.Vector2(0.15, -0.02), new THREE.Vector2(0.12, 0.09), new THREE.Vector2(0.07, 0.17), new THREE.Vector2(0, 0.24)
-  ], 40);
-  const dropMaterial = new THREE.MeshPhysicalMaterial({ color: 0xb9e8ff, roughness: 0.025, metalness: 0.015, transmission: 0.58, thickness: 0.68, ior: 1.333, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.8, transparent: true, opacity: 0.88, depthWrite: false });
+  ], 64);
+  const dropMaterial = new THREE.MeshPhysicalMaterial({ color: 0xf5fbff, roughness: 0.012, metalness: 0, transmission: 0.98, thickness: 1.05, ior: 1.333, attenuationColor: 0xd4edf5, attenuationDistance: 0.72, clearcoat: 1, clearcoatRoughness: 0.012, envMapIntensity: 2.2 });
   const drop = new THREE.Group();
   const dropCore = new THREE.Mesh(dropGeometry, dropMaterial);
   dropCore.renderOrder = 8;
@@ -368,7 +388,7 @@ function createWaterDrop(scene) {
     side: THREE.FrontSide,
     toneMapped: false,
     vertexShader: `varying vec3 vDropNormal; varying vec3 vDropView; void main(){vec4 mv=modelViewMatrix*vec4(position,1.0);vDropNormal=normalize(normalMatrix*normal);vDropView=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}`,
-    fragmentShader: `varying vec3 vDropNormal; varying vec3 vDropView; void main(){float fresnel=pow(1.0-max(dot(normalize(vDropNormal),normalize(vDropView)),0.0),2.25);vec3 color=mix(vec3(.24,.61,.82),vec3(.9,.98,1.0),fresnel);float alpha=.13+fresnel*.78;gl_FragColor=vec4(color,alpha);}`
+    fragmentShader: `varying vec3 vDropNormal; varying vec3 vDropView; void main(){float fresnel=pow(1.0-max(dot(normalize(vDropNormal),normalize(vDropView)),0.0),2.5);vec3 color=mix(vec3(.45,.68,.76),vec3(.98,1.0,1.0),fresnel);float alpha=.025+fresnel*.28;gl_FragColor=vec4(color,alpha);}`
   });
   const dropEdge = new THREE.Mesh(dropGeometry, dropEdgeMaterial);
   dropEdge.scale.setScalar(1.028);
@@ -405,7 +425,9 @@ function createWaterDrop(scene) {
     if (dropActive) {
       const travel = THREE.MathUtils.smoothstep((time - DROP_START) / DROP_DURATION, 0, 1);
       drop.position.set(0, THREE.MathUtils.lerp(WATER_TOP, impactY + 0.12, travel), 0);
-      drop.scale.set(0.8 + travel * 0.12, 0.96 + (1 - travel) * 0.38, 0.8 + travel * 0.12);
+      const width = 0.98 + travel * 0.06;
+      drop.scale.set(width, 0.98 + (1 - travel) * 0.1, width);
+      drop.rotation.set(Math.sin(time * 6.1) * 0.025, 0, Math.sin(time * 8.3) * 0.035);
     } else {
       drop.scale.setScalar(0.001);
     }
@@ -490,7 +512,7 @@ function createFragmentField(scene, form) {
       item.velocity.z += (Math.random() - 0.5) * 0.3;
       item.axis.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
       item.size = 0.48 + Math.random() * 1.2;
-      color.set(form.color).lerp(new THREE.Color(0xcafaff), 0.2 + Math.random() * 0.4);
+      color.set(form.color).lerp(new THREE.Color(0x786d69), 0.24 + Math.random() * 0.3);
       mesh.setColorAt(cursor, color);
       cursor++;
     }
@@ -541,7 +563,7 @@ async function start() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
-  const bg = new THREE.Color('#17243a');
+  const bg = new THREE.Color('#eee9df');
   scene.background = bg;
   scene.fog = new THREE.Fog(bg, 14, 34);
   createBackdrop(scene);
@@ -565,8 +587,8 @@ async function start() {
     if (object.material && !Array.isArray(object.material)) object.material.dispose();
   });
   pmrem.dispose();
-  scene.add(new THREE.HemisphereLight(0xe4f2ff, 0x27324b, 1.45));
-  const key = new THREE.DirectionalLight(0xeaf6ff, 4.2);
+  scene.add(new THREE.HemisphereLight(0xfff8eb, 0x847968, 1.5));
+  const key = new THREE.DirectionalLight(0xfff4e4, 3.8);
   key.position.set(-3.5, 7, 4.6);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
@@ -576,14 +598,15 @@ async function start() {
   key.shadow.camera.bottom = -3.5;
   key.shadow.bias = -0.00015;
   key.shadow.normalBias = 0.03;
+  key.shadow.radius = 3.2;
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0x79b7ff, 4.1);
+  const rim = new THREE.DirectionalLight(0xffd5ad, 3.4);
   rim.position.set(4, 3.4, -4.5);
   scene.add(rim);
-  const violetFill = new THREE.PointLight(0xc3a1ff, 1.35, 8, 2);
+  const violetFill = new THREE.PointLight(0xf2d9d3, 1.3, 8, 2);
   violetFill.position.set(-2.8, 1.1, 3.8);
   scene.add(violetFill);
-  const edgeFill = new THREE.PointLight(0x78d8ff, 1.2, 8, 2);
+  const edgeFill = new THREE.PointLight(0xd5e4f2, 1.15, 8, 2);
   edgeFill.position.set(3.2, 0.5, 2.6);
   scene.add(edgeFill);
   createGround(scene);
@@ -663,7 +686,7 @@ async function start() {
   let currentLap = -1;
   const bubbleGeometry = new THREE.SphereGeometry(0.025, 12, 10);
   const bubbles = Array.from({ length: 44 }, () => {
-    const bubble = new THREE.Mesh(bubbleGeometry, new THREE.MeshPhysicalMaterial({ color: 0xc9ffff, roughness: 0.035, transmission: 0.56, thickness: 0.07, ior: 1.04, clearcoat: 1, transparent: true, opacity: 0.7, depthWrite: false }));
+    const bubble = new THREE.Mesh(bubbleGeometry, new THREE.MeshPhysicalMaterial({ color: 0x9dd5e3, roughness: 0.035, transmission: 0.72, thickness: 0.12, ior: 1.33, clearcoat: 1, transparent: true, opacity: 0.76, depthWrite: false }));
     bubble.visible = false;
     scene.add(bubble);
     return { mesh: bubble, active: false, age: 0, life: 1.3, velocity: new THREE.Vector3() };
@@ -742,6 +765,7 @@ async function start() {
     scene.traverse((object) => {
       if (object.geometry) object.geometry.dispose();
       if (object.material && !Array.isArray(object.material)) object.material.dispose();
+      if (object.customDepthMaterial) object.customDepthMaterial.dispose();
     });
   }, { once: true });
 }
