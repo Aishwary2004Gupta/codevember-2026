@@ -327,7 +327,7 @@ function createBackdrop(scene) {
   wall.renderOrder = -10;
   scene.add(wall);
 
-  const panelMaterial = new THREE.MeshStandardMaterial({ color: 0x273a5a, roughness: 0.42, metalness: 0.38 });
+  const panelMaterial = new THREE.MeshStandardMaterial({ color: 0x273a5a, roughness: 0.9, metalness: 0.02 });
   const panelGeometry = new THREE.BoxGeometry(1.38, 5.2, 0.08);
   [-3.0, -1.48, 0.04, 1.56, 3.08].forEach((x, index) => {
     const panel = new THREE.Mesh(panelGeometry, panelMaterial);
