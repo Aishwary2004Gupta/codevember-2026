@@ -8,7 +8,7 @@ const previewMode = new URLSearchParams(location.search).has('preview');
 document.body.classList.toggle('preview', previewMode);
 
 const OBJECT_Y = -0.04;
-const WATER_TOP = 1.4;
+const WATER_TOP = 1.25;
 const CYCLE_DURATION = 10.4;
 const REVEAL_DURATION = 0.68;
 const DROP_START = 0.92;
@@ -338,7 +338,7 @@ function createBackdrop(scene) {
   });
   const stripMaterial = new THREE.MeshBasicMaterial({ color: 0x9bc8ff, toneMapped: false });
   const stripGeometry = new THREE.BoxGeometry(0.018, 4.85, 0.025);
-  [-2.76, -0.72, 1.32, 3.36].forEach((x) => {
+  [-2.76, 1.32, 3.36].forEach((x) => {
     const strip = new THREE.Mesh(stripGeometry, stripMaterial);
     strip.position.set(x, 1.35, -3.99);
     scene.add(strip);
