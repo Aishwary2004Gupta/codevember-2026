@@ -21,14 +21,9 @@ const FORM_DEFS = [
   { name: 'DONUT', material: 'GLAZED · IRIDESCENT', type: 'donut', color: 0xc6a5ff, roughness: 0.14, metalness: 0.62, clearcoat: 1 },
   { name: 'ASTRONAUT', material: 'BLUE TITANIUM', asset: 'astronaut.obj', color: 0x83d4e8, roughness: 0.13, metalness: 0.76, clearcoat: 1 },
   { name: 'HAND', material: 'ROSE QUARTZ · GLASS', asset: 'hand.obj', color: 0xe5a9c5, roughness: 0.12, metalness: 0.54, clearcoat: 1 },
-  { name: 'METEOR', material: 'VIOLET · MERCURY', type: 'rock', color: 0xa6b7ef, roughness: 0.2, metalness: 0.78, clearcoat: 0.96 },
   { name: 'DUCK', material: 'PEARL · CHROME', asset: 'duck.obj', color: 0xf2b9a4, roughness: 0.16, metalness: 0.61, clearcoat: 1 },
-  { name: 'WOODY', material: 'AMBER · POLISHED WOOD', asset: 'woody.obj', color: 0xd7a573, roughness: 0.23, metalness: 0.16, clearcoat: 0.9 },
   { name: 'TEAPOT', material: 'ROSE · GLAZED CERAMIC', asset: 'teapot.obj', color: 0xe9a58f, roughness: 0.13, metalness: 0.35, clearcoat: 1 },
-  { name: 'SUZANNE', material: 'BLUE · PRISMATIC', asset: 'suzanne.obj', color: 0x99bafa, roughness: 0.12, metalness: 0.58, clearcoat: 1 },
-  { name: 'CAPSULE', material: 'SILK · GELATIN', asset: 'tablet-capsule.obj', color: 0xb0d7ef, roughness: 0.16, metalness: 0.24, clearcoat: 1 },
-  { name: 'HEART TABLET', material: 'ROSE · CERAMIC', asset: 'tablet-heart.obj', color: 0xf0a4ad, roughness: 0.2, metalness: 0.24, clearcoat: 1 },
-  { name: 'FLOWER TABLET', material: 'PEARL · ENAMEL', asset: 'tablet-flower.obj', color: 0xe9c794, roughness: 0.17, metalness: 0.28, clearcoat: 1 }
+  { name: 'SUZANNE', material: 'BLUE · PRISMATIC', asset: 'suzanne.obj', color: 0x99bafa, roughness: 0.12, metalness: 0.58, clearcoat: 1 }
 ];
 
 class DissolveAudio {
@@ -37,9 +32,7 @@ class DissolveAudio {
     this.master = null;
     this.enabled = false;
     this.waterGain = null;
-    this.fizzGain = null;
     this.noise = null;
-    this.fizzActive = false;
     this.waterActive = false;
   }
   async initialize() {
@@ -54,7 +47,6 @@ class DissolveAudio {
     const samples = this.noise.getChannelData(0);
     for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * 0.45;
     this.waterGain = this.makeNoiseLoop('lowpass', 1500, 0.0001);
-    this.fizzGain = this.makeNoiseLoop('highpass', 1300, 0.0001);
   }
   makeNoiseLoop(filterType, frequency, initialGain) {
     const source = this.context.createBufferSource();
@@ -76,13 +68,7 @@ class DissolveAudio {
     await this.context.resume();
     this.master.gain.setTargetAtTime(this.enabled ? 0.42 : 0, this.context.currentTime, 0.08);
     this.waterGain.gain.setTargetAtTime(this.enabled && this.waterActive ? 0.035 : 0.0001, this.context.currentTime, 0.14);
-    this.fizzGain.gain.setTargetAtTime(this.enabled && this.fizzActive ? 0.1 : 0.0001, this.context.currentTime, 0.16);
     return this.enabled;
-  }
-  fizz(active) {
-    this.fizzActive = active;
-    if (!this.enabled || !this.context) return;
-    this.fizzGain.gain.setTargetAtTime(active ? 0.1 : 0.0001, this.context.currentTime, active ? 0.1 : 0.26);
   }
   water(active) {
     if (active === this.waterActive) return;
@@ -114,13 +100,13 @@ class DissolveAudio {
     const gain = this.context.createGain();
     oscillator.type = 'sine';
     oscillator.frequency.setValueAtTime(520 + Math.random() * 540, now);
-    oscillator.frequency.exponentialRampToValueAtTime(260 + Math.random() * 160, now + 0.12);
+    oscillator.frequency.exponentialRampToValueAtTime(260 + Math.random() * 160, now + 0.07);
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(0.018, now + 0.009);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
     oscillator.connect(gain).connect(this.master);
     oscillator.start(now);
-    oscillator.stop(now + 0.17);
+    oscillator.stop(now + 0.12);
   }
   dispose() {
     if (this.context) this.context.close();
@@ -678,12 +664,12 @@ async function start() {
       strip: 0xffedcf
     },
     dark: {
-      background: '#171b22', wallLow: 0x1c222b, wallHigh: 0x313a46, glow: 0x7188a4,
-      floor: 0x252c36, inlay: 0x66717f, shadow: 0x121720, shadowOpacity: 0.58,
-      hemi: 0xc8d5e7, hemiGround: 0x222934, hemiIntensity: 1.28,
-      key: 0xd9e8ff, keyIntensity: 4.1, rim: 0xaab7ff, rimIntensity: 3.6,
-      wallKey: 0xb9cced, wallKeyIntensity: 1.95,
-      violet: 0x97aaff, violetIntensity: 1.75, edge: 0x8bd6ed, edgeIntensity: 1.45,
+      background: '#050505', wallLow: 0x080808, wallHigh: 0x151515, glow: 0x38312d,
+      floor: 0x101010, inlay: 0x303030, shadow: 0x000000, shadowOpacity: 0.52,
+      hemi: 0xd2d0cd, hemiGround: 0x181818, hemiIntensity: 1.28,
+      key: 0xe8e4df, keyIntensity: 4.1, rim: 0xd8c7bb, rimIntensity: 3.6,
+      wallKey: 0xd6ccc4, wallKeyIntensity: 1.95,
+      violet: 0xc4b7b0, violetIntensity: 1.75, edge: 0xc5d1d4, edgeIntensity: 1.45,
       strip: 0xe7caa4
     }
   };
@@ -841,7 +827,8 @@ async function start() {
     }
     if (phase >= DISSOLVE_START && phase < DISSOLVE_START + DISSOLVE_DURATION) {
       fragmentCursor = fragmentSystem.update(activeObject, fragmentCursor, activity.front, dt);
-      if (phase - lastBubble > 0.075) {
+      const dissolveEnd = DISSOLVE_START + DISSOLVE_DURATION;
+      if (phase - lastBubble > 0.2 && phase < dissolveEnd - 0.14) {
         lastBubble = phase;
         const bubble = bubbles[bubbleCursor++ % bubbles.length];
         bubble.active = true;
@@ -850,11 +837,8 @@ async function start() {
         bubble.mesh.position.set((Math.random() - 0.5) * 0.62, OBJECT_Y + form.top - Math.random() * form.height, (Math.random() - 0.5) * 0.52);
         bubble.velocity.set((Math.random() - 0.5) * 0.12, 0.22 + Math.random() * 0.28, (Math.random() - 0.5) * 0.12);
         bubble.mesh.visible = true;
-        if (Math.random() < 0.22) audio.bubble();
+        audio.bubble();
       }
-      audio.fizz(true);
-    } else {
-      audio.fizz(false);
     }
     bubbles.forEach((bubble) => {
       if (!bubble.active) return;
