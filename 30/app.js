@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 const canvas = document.querySelector('#scene');
 const sceneError = document.querySelector('#scene-error');
@@ -248,6 +253,9 @@ function createErosionMaterial(form, top, span) {
     sheen: form.name === 'SKULL' || form.name === 'HAND' ? 0.22 : 0.12,
     sheenColor: new THREE.Color(form.color).lerp(new THREE.Color(0xffffff), 0.48),
     envMapIntensity: 1.8,
+    iridescence: ['DONUT', 'SKULL', 'SUZANNE'].includes(form.name) ? 0.55 : 0.16,
+    iridescenceIOR: 1.3,
+    iridescenceThicknessRange: [180, 520],
     side: THREE.DoubleSide
   });
   const uniforms = { front: { value: span }, top: { value: OBJECT_Y + top }, span: { value: span } };
@@ -268,10 +276,12 @@ function createErosionMaterial(form, top, span) {
         if (erosionEdge < 0.0) discard;
         float wetEdge = 1.0 - smoothstep(0.012, 0.085, erosionEdge);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.93, 0.98), wetEdge * 0.96);
-        diffuseColor.rgb *= 1.0 - wetEdge * 0.12;`);
+        diffuseColor.rgb *= 1.0 - wetEdge * 0.12;
+        float edgeLine = smoothstep(0.0, 0.007, erosionEdge) * (1.0 - smoothstep(0.007, 0.034, erosionEdge));
+        totalEmissiveRadiance += vec3(0.38, 0.95, 1.0) * (edgeLine * 0.85 + wetEdge * 0.06);`);
     material.userData.shader = shader;
   };
-  material.customProgramCacheKey = () => 'day30-surface-erosion-v1';
+  material.customProgramCacheKey = () => 'day30-surface-erosion-v2';
   const depthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
   depthMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.uErodeFront = uniforms.front;
@@ -296,8 +306,8 @@ async function loadForm(form) {
   if (form.type === 'donut') geometry = makeDonut();
   else if (form.type === 'rock') geometry = makeRock();
   else {
-    const url = new URL(`./assets/${form.asset}`, import.meta.url);
-    const response = await fetch(url);
+    let response = await fetch(new URL(`./assets/${form.asset}`, import.meta.url)).catch(() => null);
+    if (!response || !response.ok) response = await fetch(new URL(`./${form.asset}`, import.meta.url));
     if (!response.ok) throw new Error(`Could not load ${form.asset}`);
     geometry = parseOBJ(await response.text());
   }
@@ -458,11 +468,12 @@ function createWaterDrop(scene) {
     const dropActive = time >= DROP_START && time < DISSOLVE_START;
     drop.visible = dropActive;
     if (dropActive) {
-      const travel = THREE.MathUtils.smoothstep((time - DROP_START) / DROP_DURATION, 0, 1);
+      const fall = THREE.MathUtils.clamp((time - DROP_START) / DROP_DURATION, 0, 1);
+      const travel = fall * fall * (0.3 + 0.7 * fall);
       drop.position.set(0, THREE.MathUtils.lerp(WATER_TOP, impactY + 0.12, travel), 0);
       const impactSquash = THREE.MathUtils.smoothstep(travel, 0.86, 1);
       const width = 0.88 + travel * 0.08 + impactSquash * 0.18;
-      drop.scale.set(width, 0.96 + (1 - travel) * 0.08 - impactSquash * 0.14, width);
+      drop.scale.set(width * (1 - fall * 0.05), 0.96 + fall * 0.1 - impactSquash * 0.2, width * (1 - fall * 0.05));
       drop.rotation.set(Math.sin(time * 6.1) * 0.025, 0, Math.sin(time * 8.3) * 0.035);
     } else {
       drop.scale.setScalar(0.001);
@@ -532,7 +543,8 @@ function createWaterDrop(scene) {
       if (item.age >= item.life) { item.active = false; item.mesh.visible = false; }
     });
     const appearing = time < REVEAL_DURATION;
-    const front = appearing ? form.span * (1 - THREE.MathUtils.smoothstep(time, 0, REVEAL_DURATION)) : dissolve * form.span;
+    const easedDissolve = dissolve * 0.55 + dissolve * dissolve * (3 - 2 * dissolve) * 0.45;
+    const front = appearing ? form.span * (1 - THREE.MathUtils.smoothstep(time, 0, REVEAL_DURATION)) : easedDissolve * form.span;
     return { dissolve, front, impactY, dropActive, impacted: time >= DISSOLVE_START };
   };
   return { update, setDarkMode };
@@ -612,7 +624,7 @@ function createFragmentField(scene, form) {
 
 async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.7));
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
@@ -629,9 +641,10 @@ async function start() {
   let distance = 5.15;
   let orbit = 0.13;
   let elevation = 0.2;
+  let smoothOrbit = orbit, smoothElevation = elevation, smoothDistance = distance;
   const look = () => {
-    const horizontal = Math.cos(elevation) * distance;
-    camera.position.set(focus.x + Math.sin(orbit) * horizontal, focus.y + Math.sin(elevation) * distance, focus.z + Math.cos(orbit) * horizontal);
+    const horizontal = Math.cos(smoothElevation) * smoothDistance;
+    camera.position.set(focus.x + Math.sin(smoothOrbit) * horizontal, focus.y + Math.sin(smoothElevation) * smoothDistance, focus.z + Math.cos(smoothOrbit) * horizontal);
     camera.lookAt(focus);
   };
 
@@ -671,6 +684,44 @@ async function start() {
   scene.add(edgeFill);
   const ground = createGround(scene);
   const dropSystem = createWaterDrop(scene);
+
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.24, 0.6, 1.0);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+  const finishPass = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 0.2 }, uGrain: { value: 0.022 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uVignette, uGrain; varying vec2 vUv;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      void main(){
+        vec4 c = texture2D(tDiffuse, vUv);
+        float v = smoothstep(0.9, 0.2, length((vUv - 0.5) * vec2(1.0, 0.86)));
+        c.rgb *= mix(1.0 - uVignette, 1.0, v);
+        c.rgb += (hash(vUv * vec2(1920.0, 1080.0) + fract(uTime) * 91.0) - 0.5) * uGrain;
+        gl_FragColor = c;
+      }`
+  });
+  composer.addPass(finishPass);
+
+  const shadowCanvas = document.createElement('canvas');
+  shadowCanvas.width = shadowCanvas.height = 256;
+  const shadowCtx = shadowCanvas.getContext('2d');
+  const shadowGradient = shadowCtx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  shadowGradient.addColorStop(0, 'rgba(0,0,0,1)');
+  shadowGradient.addColorStop(0.45, 'rgba(0,0,0,0.45)');
+  shadowGradient.addColorStop(1, 'rgba(0,0,0,0)');
+  shadowCtx.fillStyle = shadowGradient;
+  shadowCtx.fillRect(0, 0, 256, 256);
+  const contactShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.7, 2.7),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shadowCanvas), transparent: true, depthWrite: false, opacity: 0.3, color: 0x2a221b })
+  );
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.y = -1.152;
+  contactShadow.renderOrder = -5;
+  scene.add(contactShadow);
 
   const themeToggle = document.querySelector('#theme-toggle');
   const themeLabel = document.querySelector('#theme-label');
@@ -722,6 +773,9 @@ async function start() {
     violetFill.intensity = colors.violetIntensity;
     edgeFill.color.setHex(colors.edge);
     edgeFill.intensity = colors.edgeIntensity;
+    bloom.strength = dark ? 0.5 : 0.24;
+    bloom.threshold = dark ? 0.82 : 1.0;
+    finishPass.uniforms.uVignette.value = dark ? 0.3 : 0.2;
     themeToggle.setAttribute('aria-pressed', String(dark));
     themeToggle.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
     themeLabel.textContent = dark ? 'LIGHT MODE' : 'DARK MODE';
@@ -789,7 +843,7 @@ async function start() {
   canvas.addEventListener('pointercancel', stopDrag);
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
-    distance = THREE.MathUtils.clamp(distance + event.deltaY * 0.005, 3.7, 8.4);
+    distance = THREE.MathUtils.clamp(distance + THREE.MathUtils.clamp(event.deltaY, -120, 120) * 0.004, 3.7, 8.4);
   }, { passive: false });
   canvas.style.cursor = 'grab';
 
@@ -798,7 +852,10 @@ async function start() {
     camera.aspect = innerWidth / innerHeight;
     camera.fov = innerWidth < 700 ? 39 : 34;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.25 : 1.7));
+    const ratio = Math.min(devicePixelRatio || 1, innerWidth < 700 ? 1.5 : 2);
+    renderer.setPixelRatio(ratio);
+    composer.setPixelRatio(ratio);
+    composer.setSize(innerWidth, innerHeight);
     look();
   };
   addEventListener('resize', resize);
@@ -882,13 +939,17 @@ async function start() {
     }
 
     const orbitSway = pointer ? 0 : Math.sin(absolute * 0.14) * 0.012;
-    if (!reducedMotion) {
-      orbit += orbitSway * dt;
-      look();
-    } else {
-      look();
-    }
-    renderer.render(scene, camera);
+    if (!reducedMotion) orbit += orbitSway * dt;
+    const follow = 1 - Math.exp(-dt * 7);
+    smoothOrbit += (orbit - smoothOrbit) * follow;
+    smoothElevation += (elevation - smoothElevation) * follow;
+    smoothDistance += (distance - smoothDistance) * (1 - Math.exp(-dt * 5));
+    look();
+    const dissolveEase = THREE.MathUtils.smoothstep(activity.dissolve, 0, 1);
+    contactShadow.material.opacity = (darkMode ? 0.55 : 0.34) * (1 - dissolveEase * 0.75) * THREE.MathUtils.smoothstep(phase, 0, REVEAL_DURATION);
+    contactShadow.scale.setScalar(1 + dissolveEase * 0.35);
+    finishPass.uniforms.uTime.value = absolute;
+    composer.render();
     requestAnimationFrame(animate);
   };
   animate();
