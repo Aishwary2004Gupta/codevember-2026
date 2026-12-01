@@ -327,25 +327,13 @@ function createBackdrop(scene) {
   wall.renderOrder = -10;
   scene.add(wall);
 
-  const panelMaterial = new THREE.MeshStandardMaterial({ color: 0x273a5a, roughness: 0.9, metalness: 0.02 });
-  const panelGeometry = new THREE.BoxGeometry(1.38, 5.2, 0.08);
-  [-3.0, -1.48, 0.04, 1.56, 3.08].forEach((x, index) => {
-    const panel = new THREE.Mesh(panelGeometry, panelMaterial);
-    panel.position.set(x, 1.35, -4.08);
-    panel.material = panelMaterial.clone();
-    panel.material.color.setHex(index % 2 ? 0x273b5b : 0x20334f);
-    scene.add(panel);
-  });
   const stripMaterial = new THREE.MeshBasicMaterial({ color: 0x9bc8ff, toneMapped: false });
   const stripGeometry = new THREE.BoxGeometry(0.018, 4.85, 0.025);
-  [-2.76, 1.32, 3.36].forEach((x) => {
+  [-2.76, 3.36].forEach((x) => {
     const strip = new THREE.Mesh(stripGeometry, stripMaterial);
     strip.position.set(x, 1.35, -3.99);
     scene.add(strip);
   });
-  const lintel = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.025, 0.035), stripMaterial);
-  lintel.position.set(0, 3.84, -4.0);
-  scene.add(lintel);
 }
 
 function createGround(scene) {
