@@ -455,8 +455,8 @@ function createWaterDrop(scene) {
       const travel = THREE.MathUtils.smoothstep((time - DROP_START) / DROP_DURATION, 0, 1);
       drop.position.set(0, THREE.MathUtils.lerp(WATER_TOP, impactY + 0.12, travel), 0);
       const impactSquash = THREE.MathUtils.smoothstep(travel, 0.86, 1);
-      const width = 1.12 + travel * 0.12 + impactSquash * 0.34;
-      drop.scale.set(width, 0.98 + (1 - travel) * 0.08 - impactSquash * 0.2, width);
+      const width = 0.88 + travel * 0.08 + impactSquash * 0.18;
+      drop.scale.set(width, 0.96 + (1 - travel) * 0.08 - impactSquash * 0.14, width);
       drop.rotation.set(Math.sin(time * 6.1) * 0.025, 0, Math.sin(time * 8.3) * 0.035);
     } else {
       drop.scale.setScalar(0.001);
@@ -640,17 +640,20 @@ async function start() {
   const hemisphere = new THREE.HemisphereLight(0xfff8eb, 0x847968, 1.5);
   scene.add(hemisphere);
   const key = new THREE.DirectionalLight(0xfff4e4, 3.8);
-  key.position.set(-2.2, 5.8, 4.2);
-  key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
-  key.shadow.camera.left = -5.2;
-  key.shadow.camera.right = 5.2;
-  key.shadow.camera.top = 5.8;
-  key.shadow.camera.bottom = -4.8;
-  key.shadow.bias = -0.00015;
-  key.shadow.normalBias = 0.03;
-  key.shadow.radius = 2.4;
+  key.position.set(-3.5, 7, 4.6);
   scene.add(key);
+  const wallKey = new THREE.DirectionalLight(0xffead9, 1.8);
+  wallKey.position.set(-2.1, 0.72, 4.2);
+  wallKey.castShadow = true;
+  wallKey.shadow.mapSize.set(2048, 2048);
+  wallKey.shadow.camera.left = -5.2;
+  wallKey.shadow.camera.right = 5.2;
+  wallKey.shadow.camera.top = 5.8;
+  wallKey.shadow.camera.bottom = -4.8;
+  wallKey.shadow.bias = -0.00015;
+  wallKey.shadow.normalBias = 0.03;
+  wallKey.shadow.radius = 3.5;
+  scene.add(wallKey);
   const rim = new THREE.DirectionalLight(0xffd5ad, 3.4);
   rim.position.set(4, 3.4, -4.5);
   scene.add(rim);
@@ -670,14 +673,16 @@ async function start() {
       floor: 0xded7cc, inlay: 0xa99f90, shadow: 0x392f27, shadowOpacity: 0.46,
       hemi: 0xfff8eb, hemiGround: 0x847968, hemiIntensity: 1.5,
       key: 0xfff4e4, keyIntensity: 3.8, rim: 0xffd5ad, rimIntensity: 3.4,
+      wallKey: 0xffead9, wallKeyIntensity: 1.8,
       violet: 0xf2d9d3, violetIntensity: 1.3, edge: 0xd5e4f2, edgeIntensity: 1.15,
       strip: 0xffedcf
     },
     dark: {
       background: '#171b22', wallLow: 0x1c222b, wallHigh: 0x313a46, glow: 0x7188a4,
-      floor: 0x252c36, inlay: 0x66717f, shadow: 0x080b10, shadowOpacity: 0.72,
+      floor: 0x252c36, inlay: 0x66717f, shadow: 0x121720, shadowOpacity: 0.58,
       hemi: 0xc8d5e7, hemiGround: 0x222934, hemiIntensity: 1.28,
       key: 0xd9e8ff, keyIntensity: 4.1, rim: 0xaab7ff, rimIntensity: 3.6,
+      wallKey: 0xb9cced, wallKeyIntensity: 1.95,
       violet: 0x97aaff, violetIntensity: 1.75, edge: 0x8bd6ed, edgeIntensity: 1.45,
       strip: 0xe7caa4
     }
@@ -701,6 +706,8 @@ async function start() {
     hemisphere.intensity = colors.hemiIntensity;
     key.color.setHex(colors.key);
     key.intensity = colors.keyIntensity;
+    wallKey.color.setHex(colors.wallKey);
+    wallKey.intensity = colors.wallKeyIntensity;
     rim.color.setHex(colors.rim);
     rim.intensity = colors.rimIntensity;
     violetFill.color.setHex(colors.violet);
