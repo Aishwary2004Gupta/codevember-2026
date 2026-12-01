@@ -1,11 +1,11 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500&family=Playfair+Display:wght@500;600&display=swap');
 
 :root {
-  color-scheme: dark;
-  --ink: #edf3fc;
-  --muted: rgba(220, 232, 249, 0.66);
-  --line: rgba(222, 236, 255, 0.22);
-  --accent: #a9d9ff;
+  color-scheme: light;
+  --ink: #2c2923;
+  --muted: rgba(48, 44, 38, 0.64);
+  --line: rgba(57, 49, 39, 0.2);
+  --accent: #b36c48;
   font-family: 'DM Mono', 'Courier New', monospace;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -13,7 +13,7 @@
 
 * { box-sizing: border-box; }
 html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-body { background: #17243a; color: var(--ink); -webkit-font-smoothing: antialiased; }
+body { background: #eee9df; color: var(--ink); -webkit-font-smoothing: antialiased; }
 #scene { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .ui { position: fixed; z-index: 2; pointer-events: none; }
 
@@ -32,12 +32,12 @@ body { background: #17243a; color: var(--ink); -webkit-font-smoothing: antialias
 .all-experiments { justify-self: end; }
 .all-experiments span { color: var(--accent); margin-left: 6px; }
 
-.identity { top: clamp(88px, 13vh, 146px); left: 4.3vw; width: min(340px, 29vw); text-shadow: 0 2px 18px rgba(5, 14, 28, .2); }
+.identity { top: clamp(88px, 13vh, 146px); left: 4.3vw; width: min(340px, 29vw); text-shadow: 0 2px 18px rgba(92, 76, 51, .08); }
 .eyebrow { margin: 0 0 12px; color: var(--muted); font: 400 9px/1.5 'DM Mono', monospace; letter-spacing: .14em; text-transform: uppercase; }
 .eyebrow span { opacity: .74; }
-h1 { margin: 0 0 11px -4px; color: #f3f5fa; font: 500 clamp(52px, 6vw, 82px)/.9 'Playfair Display', Georgia, serif; letter-spacing: -.065em; }
+h1 { margin: 0 0 11px -4px; color: #282620; font: 500 clamp(52px, 6vw, 82px)/.9 'Playfair Display', Georgia, serif; letter-spacing: -.065em; }
 h1 span { color: var(--accent); }
-.caption { margin: 15px 0 0; color: rgba(231, 239, 250, .79); font: 400 13px/1.65 'DM Sans', sans-serif; letter-spacing: .015em; }
+.caption { margin: 15px 0 0; color: rgba(48, 44, 38, .72); font: 400 13px/1.65 'DM Sans', sans-serif; letter-spacing: .015em; }
 
 .specimen { top: clamp(86px, 14vh, 150px); right: 4.3vw; display: grid; grid-template-columns: auto auto; align-items: start; gap: 5px 14px; text-align: right; }
 .form-number { grid-row: 1 / span 2; padding-top: 1px; color: var(--accent); font: 400 9px/1 'DM Mono', monospace; letter-spacing: .12em; }
@@ -48,12 +48,12 @@ h1 span { color: var(--accent); }
 
 .sound-toggle {
   left: 50%; bottom: 5.2vh; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 10px;
-  padding: 11px 15px; border: 1px solid rgba(232, 242, 255, .42); border-radius: 999px;
-  background: rgba(19, 34, 55, .42); color: var(--ink); font: 500 9px/1 'DM Mono', monospace;
+  padding: 11px 15px; border: 1px solid rgba(57, 49, 39, .35); border-radius: 999px;
+  background: rgba(250, 247, 240, .62); color: var(--ink); font: 500 9px/1 'DM Mono', monospace;
   letter-spacing: .12em; cursor: pointer; pointer-events: auto; backdrop-filter: blur(12px);
   transition: border-color 180ms ease, background 180ms ease;
 }
-.sound-toggle:hover, .sound-toggle[aria-pressed="true"] { border-color: var(--accent); background: rgba(19, 34, 55, .76); }
+.sound-toggle:hover, .sound-toggle[aria-pressed="true"] { border-color: var(--accent); background: rgba(255, 252, 246, .9); }
 .sound-icon { height: 14px; display: flex; align-items: center; gap: 2px; }
 .sound-icon i { display: block; width: 2px; height: 5px; border-radius: 2px; background: var(--accent); }
 .sound-icon i:nth-child(2) { height: 11px; }
@@ -68,7 +68,7 @@ h1 span { color: var(--accent); }
 .gesture { left: 4.3vw; bottom: 5.8vh; margin: 0; color: var(--muted); font: 400 8px/1 'DM Mono', monospace; letter-spacing: .12em; }
 .gesture span { color: var(--ink); }
 .gesture i { color: var(--accent); font-style: normal; }
-#scene-error { z-index: 3; right: 20px; bottom: 20px; max-width: 440px; padding: 16px 20px; background: #16243b; color: #f3f5fa; font: 13px/1.5 'DM Sans', sans-serif; }
+#scene-error { z-index: 3; right: 20px; bottom: 20px; max-width: 440px; padding: 16px 20px; background: #f7f2e8; color: #282620; font: 13px/1.5 'DM Sans', sans-serif; }
 body.preview .ui { display: none; }
 
 @media (max-width: 700px) {
