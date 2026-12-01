@@ -8,11 +8,11 @@ const previewMode = new URLSearchParams(location.search).has('preview');
 document.body.classList.toggle('preview', previewMode);
 
 const OBJECT_Y = -0.04;
-const WATER_TOP = 2.5;
+const WATER_TOP = 1.4;
 const CYCLE_DURATION = 10.4;
 const REVEAL_DURATION = 0.68;
 const DROP_START = 0.92;
-const DROP_DURATION = 0.86;
+const DROP_DURATION = 1.08;
 const DISSOLVE_START = DROP_START + DROP_DURATION;
 const DISSOLVE_DURATION = 7.45;
 const SHARD_COUNT = 1120;
@@ -311,11 +311,11 @@ function createBackdrop(scene) {
       void main(){
         float h=vUv.y;
         vec3 low=vec3(0.035,0.060,0.105);
-        vec3 high=vec3(0.20,0.29,0.43);
+        vec3 high=vec3(0.105,0.16,0.255);
         vec3 color=mix(low,high,smoothstep(0.0,0.92,h));
         float glow=exp(-length((vUv-vec2(.51,.58))*vec2(2.0,1.25))*3.0);
         float veil=sin(vUv.y*5.0+vUv.x*2.0)*0.008;
-        color+=vec3(.24,.37,.56)*glow*.46;
+        color+=vec3(.18,.29,.45)*glow*.38;
         color+=veil;
         gl_FragColor=vec4(color,1.0);
         #include <tonemapping_fragment>
@@ -370,10 +370,23 @@ function createWaterDrop(scene) {
     new THREE.Vector2(0, -0.2), new THREE.Vector2(0.09, -0.19), new THREE.Vector2(0.145, -0.12),
     new THREE.Vector2(0.15, -0.02), new THREE.Vector2(0.12, 0.09), new THREE.Vector2(0.07, 0.17), new THREE.Vector2(0, 0.24)
   ], 40);
-  const dropMaterial = new THREE.MeshPhysicalMaterial({ color: 0xe4f7ff, roughness: 0.015, metalness: 0.015, transmission: 0.96, thickness: 0.72, ior: 1.333, clearcoat: 1, clearcoatRoughness: 0.015, envMapIntensity: 1.8, transparent: true, opacity: 0.93, depthWrite: false });
-  const drop = new THREE.Mesh(dropGeometry, dropMaterial);
+  const dropMaterial = new THREE.MeshPhysicalMaterial({ color: 0xb9e8ff, roughness: 0.025, metalness: 0.015, transmission: 0.58, thickness: 0.68, ior: 1.333, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.8, transparent: true, opacity: 0.88, depthWrite: false });
+  const drop = new THREE.Group();
+  const dropCore = new THREE.Mesh(dropGeometry, dropMaterial);
+  dropCore.renderOrder = 8;
+  const dropEdgeMaterial = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    toneMapped: false,
+    vertexShader: `varying vec3 vDropNormal; varying vec3 vDropView; void main(){vec4 mv=modelViewMatrix*vec4(position,1.0);vDropNormal=normalize(normalMatrix*normal);vDropView=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}`,
+    fragmentShader: `varying vec3 vDropNormal; varying vec3 vDropView; void main(){float fresnel=pow(1.0-max(dot(normalize(vDropNormal),normalize(vDropView)),0.0),2.25);vec3 color=mix(vec3(.24,.61,.82),vec3(.9,.98,1.0),fresnel);float alpha=.13+fresnel*.78;gl_FragColor=vec4(color,alpha);}`
+  });
+  const dropEdge = new THREE.Mesh(dropGeometry, dropEdgeMaterial);
+  dropEdge.scale.setScalar(1.028);
+  dropEdge.renderOrder = 9;
+  drop.add(dropCore, dropEdge);
   drop.visible = false;
-  drop.renderOrder = 8;
   scene.add(drop);
 
   const splashGeometry = new THREE.SphereGeometry(0.027, 14, 12);
@@ -694,7 +707,7 @@ async function start() {
       if (phase < DROP_START) momentLabel.textContent = phase < REVEAL_DURATION ? 'FORMING IN THE AIR' : 'WAITING FOR A DROP';
       else if (phase < DISSOLVE_START) momentLabel.textContent = 'A DROP IS FALLING';
       else if (activity.dissolve < 0.94) momentLabel.textContent = 'WATER / SURFACE REACTION';
-      else momentLabel.textContent = 'FORM RETURNING';
+      else momentLabel.textContent = 'NEXT FORM APPROACHING';
     }
     if (phase >= DISSOLVE_START && phase < DISSOLVE_START + DISSOLVE_DURATION) {
       fragmentCursor = fragmentSystem.update(activeObject, fragmentCursor, activity.front, dt);
