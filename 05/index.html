@@ -226,7 +226,6 @@
     let playing = false;
     let frame = 0;
     let lastTime;
-    let cursorActive = false;
 
     function clamp(value) {
       return Math.min(1, Math.max(0, value));
@@ -243,8 +242,6 @@
         path.setAttribute('stroke-dasharray', `${reveal} 1`);
         path.setAttribute('opacity', reveal > 0 ? '1' : '0');
       });
-
-      paintCursor();
 
       slider.value = String(Math.round(progress * 1000));
       slider.style.setProperty('--timeline-progress', `${progress * 100}%`);
