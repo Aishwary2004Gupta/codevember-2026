@@ -248,12 +248,6 @@
       return amount * amount * (3 - 2 * amount);
     }
 
-    function paintCursor() {
-      const reveal = smoothstep(0.12, 0.48, progress);
-      cursorPath.setAttribute('stroke-dasharray', `${reveal} 1`);
-      cursorPath.setAttribute('opacity', cursorActive && reveal > 0 ? '1' : '0');
-    }
-
     function paint() {
       paths.forEach((path) => {
         const reveal = smoothstep(Number(path.dataset.start), Number(path.dataset.end), progress);
