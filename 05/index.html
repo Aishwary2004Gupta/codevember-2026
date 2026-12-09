@@ -316,36 +316,6 @@
 
     playButton.addEventListener('click', () => playing ? pause() : start());
     replayButton.addEventListener('click', replay);
-    experience.addEventListener('pointermove', (event) => {
-      if (event.target instanceof Element && event.target.closest('.controls')) {
-        cursorActive = false;
-        paintCursor();
-        return;
-      }
-
-      const screenMatrix = svg.getScreenCTM();
-      if (!screenMatrix) return;
-
-      const point = svg.createSVGPoint();
-      point.x = event.clientX;
-      point.y = event.clientY;
-      const cursor = point.matrixTransform(screenMatrix.inverse());
-      const x = Math.min(1160, Math.max(88, cursor.x));
-      const y = Math.min(760, Math.max(72, cursor.y));
-      const rootX = Math.min(958, Math.max(290, x));
-      const spread = x - rootX;
-
-      cursorPath.setAttribute(
-        'd',
-        `M ${rootX} 640 C ${rootX + spread * 0.22} ${560 + y * 0.12}, ${x - spread * 0.12} ${y + 90}, ${x} ${y}`
-      );
-      cursorActive = true;
-      paintCursor();
-    });
-    experience.addEventListener('pointerleave', () => {
-      cursorActive = false;
-      paintCursor();
-    });
     slider.addEventListener('input', () => {
       const next = Number(slider.value) / 1000;
       playing = false;
